@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Department;
+use App\Models\Branch;
 use Illuminate\Support\Facades\Auth;
 
 class DepartmentController extends Controller
@@ -23,18 +24,47 @@ class DepartmentController extends Controller
             ], 401);
         }
 
-        // Build query with relationships
-        $query = Department::where('is_active', true);
+        $validated = $request->validate([
+            'branch_id' => 'nullable|integer|exists:branches,id',
+        ]);
 
-        // Filter by user's company if not master admin
-        if (!$user->isMasterAdmin()) {
+        // Build query for active departments
+        $query = Department::where('is_active', true);
+        $resolvedBranch = null;
+
+        // Resolve branch context (request branch_id first, then user branch_id)
+        $branchId = $validated['branch_id'] ?? $user->branch_id;
+        if ($branchId) {
+            $resolvedBranch = Branch::find($branchId);
+        }
+
+        // Filter by company using branch context when available
+        if ($resolvedBranch) {
+            $query->where('company_id', $resolvedBranch->company_id);
+        } elseif (!$user->isMasterAdmin()) {
             $query->where('company_id', $user->company_id);
         }
 
-        // Get all active departments for the user's company
+        // Branch-driven filtering:
+        // Departments are selected by the active branch context.
+        // When departments are brand-scoped, we restrict to branch brand.
+        if ($resolvedBranch && !empty($resolvedBranch->brand_id)) {
+            $query->where(function ($q) use ($resolvedBranch) {
+                $q->whereNull('brand_id')
+                  ->orWhere('brand_id', $resolvedBranch->brand_id);
+            });
+        }
+
+        // If user is not master admin, enforce company boundary
+        if (!$user->isMasterAdmin() && !$resolvedBranch) {
+            $query->where('company_id', $user->company_id);
+        }
+
         $departments = $query->ordered()->get()->map(function($department) {
             return [
                 'id' => $department->id,
+                'company_id' => $department->company_id,
+                'brand_id' => $department->brand_id,
                 'name' => $department->name,
                 'description' => $department->description,
                 'price_mode' => $department->price_mode,
@@ -53,6 +83,7 @@ class DepartmentController extends Controller
             'data' => [
                 'departments' => $departments,
                 'count' => $departments->count(),
+                'branch_id' => $resolvedBranch?->id,
                 'synced_at' => now()->toISOString()
             ],
             'message' => 'Departments synced successfully'

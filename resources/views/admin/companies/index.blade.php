@@ -63,9 +63,9 @@ tr:nth-child(even) {
     flex-wrap: wrap;
 }
 .actions .btn {
-    flex: 1;
-    min-width: 70px;
-    text-align: center;
+    flex: 2;
+    min-width: 50px;
+    text-align: left;
     padding: 8px 10px;
     font-size: 12px;
     font-weight: 600;
@@ -326,7 +326,7 @@ tr:nth-child(even) {
                             <td>
                                 @php
                                     $activePOS = $company->branches->sum(function($branch) {
-                                        return $branch->posDevices->where('status', 'active')->count();
+                                        return $branch->posDevices->where('is_activated', true)->count();
                                     });
                                 @endphp
                                 {{ $activePOS }}
@@ -383,7 +383,7 @@ tr:nth-child(even) {
                         <div><strong>POS Limit:</strong> {{ $company->pos_limit }}</div>
                         <div><strong>Active POS:</strong>
                             @php
-                                $activePosCount = $company->posDevices()->where('status', 'active')->count();
+                                $activePosCount = $company->posDevices()->where('pos_devices.is_activated', true)->count();
                             @endphp
                             {{ $activePosCount }}
                         </div>

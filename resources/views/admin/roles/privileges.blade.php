@@ -294,6 +294,28 @@
                         </div>
                     </label>
                 </div>
+                <div class="privilege-item">
+                    <label class="privilege-label">
+                        <input type="checkbox" name="can_manage_customer_calls" value="1"
+                               {{ old('can_manage_customer_calls', $privileges->can_manage_customer_calls ?? false) ? 'checked' : '' }}>
+                        <span class="checkmark"></span>
+                        <div class="privilege-info">
+                            <strong>Manage Customer Calls</strong>
+                            <small>Can open Customer Calls and create support entries</small>
+                        </div>
+                    </label>
+                </div>
+                <div class="privilege-item">
+                    <label class="privilege-label">
+                        <input type="checkbox" name="can_view_customer_call_dashboard" value="1"
+                               {{ old('can_view_customer_call_dashboard', $privileges->can_view_customer_call_dashboard ?? false) ? 'checked' : '' }}>
+                        <span class="checkmark"></span>
+                        <div class="privilege-info">
+                            <strong>View Customer Call Dashboard</strong>
+                            <small>Can view call logs and support performance dashboard</small>
+                        </div>
+                    </label>
+                </div>
             </div>
         </div>
 
@@ -364,6 +386,17 @@
                         <div class="privilege-info">
                             <strong>Calendar</strong>
                             <small>Events and schedule management</small>
+                        </div>
+                    </label>
+                </div>
+                <div class="privilege-item">
+                    <label class="privilege-label">
+                        <input type="checkbox" name="visible_sections[]" value="customer_support"
+                               {{ in_array('customer_support', $role->visible_sections ?? []) ? 'checked' : '' }}>
+                        <span class="checkmark"></span>
+                        <div class="privilege-info">
+                            <strong>Customer Support</strong>
+                            <small>Show Customer Calls and Support Dashboard in sidebar</small>
                         </div>
                     </label>
                 </div>

@@ -5,222 +5,180 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Receipt - {{ $sale->sale_number }}</title>
     <style>
+        :root {
+            --paper-width: 80mm;
+            --content-width: 42ch;
+        }
+
         body {
-            font-family: 'Courier New', monospace;
-            font-size: 12px;
-            line-height: 1.4;
             margin: 0;
-            padding: 20px;
-            background: white;
+            padding: 0;
+            background: #fff;
+            color: #000;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 12px;
+            line-height: 1.25;
         }
+
         .receipt {
-            max-width: 300px;
+            width: var(--paper-width);
+            max-width: var(--content-width);
             margin: 0 auto;
-            background: white;
-            padding: 20px;
-            border: 1px solid #ddd;
+            padding: 8px 6px;
+            box-sizing: border-box;
         }
-        .header {
-            text-align: center;
-            border-bottom: 1px dashed #000;
-            padding-bottom: 10px;
-            margin-bottom: 15px;
+
+        .center { text-align: center; }
+        .right { text-align: right; }
+        .muted { opacity: 0.9; }
+
+        .line {
+            border-top: 1px dashed #000;
+            margin: 6px 0;
         }
-        .company-name {
-            font-size: 16px;
-            font-weight: bold;
-            margin-bottom: 5px;
+
+        .meta-row,
+        .total-row,
+        .payment-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
         }
-        .branch-info {
-            font-size: 10px;
-            margin-bottom: 3px;
-        }
-        .sale-info {
-            margin-bottom: 15px;
-            font-size: 10px;
-        }
-        .sale-info div {
-            margin-bottom: 2px;
-        }
+
         .items-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 15px;
+            table-layout: fixed;
         }
+
         .items-table th,
         .items-table td {
-            text-align: left;
             padding: 2px 0;
-            font-size: 10px;
+            vertical-align: top;
         }
-        .items-table th {
-            border-bottom: 1px solid #000;
-            font-weight: bold;
-        }
-        .item-name {
+
+        .col-item {
             width: 60%;
+            overflow-wrap: anywhere;
+            text-align: left;
         }
-        .item-qty {
+
+        .col-qty {
             width: 15%;
             text-align: center;
         }
-        .item-price {
+
+        .col-total {
             width: 25%;
             text-align: right;
         }
-        .totals {
-            border-top: 1px dashed #000;
-            padding-top: 10px;
-            margin-bottom: 15px;
-        }
-        .total-row {
-            display: flex;
-            justify-content: space-between;
-            margin-bottom: 3px;
-            font-size: 11px;
-        }
-        .total-row.final {
-            font-weight: bold;
-            font-size: 12px;
-            border-top: 1px solid #000;
-            padding-top: 5px;
-            margin-top: 5px;
-        }
-        .payment-info {
-            margin-bottom: 15px;
-            font-size: 10px;
-        }
-        .footer {
-            text-align: center;
-            border-top: 1px dashed #000;
-            padding-top: 10px;
-            font-size: 9px;
-        }
-        .thank-you {
-            font-weight: bold;
-            margin-bottom: 5px;
-        }
+
+        .strong { font-weight: 700; }
+
         @media print {
-            body {
-                padding: 0;
+            body { width: var(--paper-width); }
+            .receipt { width: 100%; max-width: none; padding: 0; }
+        }
+
+        @media (max-width: 360px) {
+            :root {
+                --paper-width: 58mm;
+                --content-width: 32ch;
             }
-            .receipt {
-                border: none;
-                box-shadow: none;
-                max-width: none;
-            }
+            body { font-size: 11px; }
         }
     </style>
 </head>
 <body>
+@php
+    $receiptConfig = $receiptConfig ?? null;
+    $headerCompanyName = optional($receiptConfig)->company_name
+        ?? ($sale->branch->company->name ?? 'Hexila POS');
+
+    $headerStreetAddress = optional($receiptConfig)->street_address
+        ?? ($sale->branch->address ?? null);
+
+    $headerCity = optional($receiptConfig)->city ?? null;
+
+    $headerLine1 = optional($receiptConfig)->header_line_1 ?? null;
+    $headerLine2 = optional($receiptConfig)->header_line_2 ?? null;
+    $headerLine3 = optional($receiptConfig)->header_line_3 ?? null;
+
+    $isCloudSale = method_exists($sale, 'cloudSaleItems');
+
+    $items = $isCloudSale ? ($sale->cloudSaleItems ?? collect()) : ($sale->saleItems ?? collect());
+
+    $paymentType = $sale->payment_method
+        ?? ($sale->payments->first()->method ?? 'cash');
+
+    $cashierName = $sale->user->name ?? 'N/A';
+
+    $saleDate = $sale->sale_date ?? $sale->created_at;
+@endphp
+
     <div class="receipt">
-        <!-- Header -->
-        <div class="header">
-            <div class="company-name">{{ $sale->branch->company->name }}</div>
-            <div class="branch-info">{{ $sale->branch->name }}</div>
-            @if($sale->branch->address)
-                <div class="branch-info">{{ $sale->branch->address }}</div>
-            @endif
-            @if($sale->branch->phone)
-                <div class="branch-info">Tel: {{ $sale->branch->phone }}</div>
-            @endif
-        </div>
+        <div class="center strong">{{ $headerCompanyName }}</div>
+        @if($headerStreetAddress)<div class="center muted">{{ $headerStreetAddress }}</div>@endif
+        @if($headerCity)<div class="center muted">{{ $headerCity }}</div>@endif
+        @if($headerLine1)<div class="center muted">{{ $headerLine1 }}</div>@endif
+        @if($headerLine2)<div class="center muted">{{ $headerLine2 }}</div>@endif
+        @if($headerLine3)<div class="center muted">{{ $headerLine3 }}</div>@endif
 
-        <!-- Sale Information -->
-        <div class="sale-info">
-            <div><strong>Receipt #:</strong> {{ $sale->sale_number }}</div>
-            <div><strong>Date:</strong> {{ $sale->sale_date->format('M d, Y H:i') }}</div>
-            <div><strong>Cashier:</strong> {{ $sale->user->name }}</div>
-            <div><strong>POS:</strong> {{ $sale->posDevice->device_name }}</div>
-        </div>
+        <div class="line"></div>
 
-        <!-- Items -->
+        <div class="meta-row"><span>Date:</span><span>{{ optional($saleDate)->format('Y-m-d') }}</span></div>
+        <div class="meta-row"><span>Time:</span><span>{{ optional($saleDate)->format('H:i:s') }}</span></div>
+        <div class="meta-row"><span>Invoice #:</span><span>{{ $sale->sale_number }}</span></div>
+
+        <div class="line"></div>
+
         <table class="items-table">
             <thead>
                 <tr>
-                    <th class="item-name">Item</th>
-                    <th class="item-qty">Qty</th>
-                    <th class="item-price">Amount</th>
+                    <th class="col-item">Item Name</th>
+                    <th class="col-qty">Qty</th>
+                    <th class="col-total">Total</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach($sale->saleItems as $item)
+                @foreach($items as $item)
+                    @php
+                        $itemName = $item->product->name ?? 'Item';
+                        $itemQty = rtrim(rtrim(number_format((float) $item->quantity, 3, '.', ''), '0'), '.');
+                        $itemTotal = $isCloudSale ? ($item->total_amount ?? 0) : ($item->total_price ?? 0);
+                    @endphp
                     <tr>
-                        <td class="item-name">
-                            {{ $item->product->name }}
-                            @if($item->discount_amount > 0)
-                                <br><small>Discount: -${{ number_format($item->discount_amount, 2) }}</small>
-                            @endif
-                        </td>
-                        <td class="item-qty">{{ $item->quantity }}</td>
-                        <td class="item-price">${{ number_format($item->total_price, 2) }}</td>
+                        <td class="col-item">{{ $itemName }}</td>
+                        <td class="col-qty">{{ $itemQty }}</td>
+                        <td class="col-total">${{ number_format((float) $itemTotal, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
         </table>
 
-        <!-- Totals -->
-        <div class="totals">
-            <div class="total-row">
-                <span>Subtotal:</span>
-                <span>${{ number_format($sale->subtotal, 2) }}</span>
-            </div>
-            @if($sale->discount_amount > 0)
-                <div class="total-row">
-                    <span>Discount:</span>
-                    <span>-${{ number_format($sale->discount_amount, 2) }}</span>
-                </div>
-            @endif
-            @if($sale->tax_amount > 0)
-                <div class="total-row">
-                    <span>Tax:</span>
-                    <span>${{ number_format($sale->tax_amount, 2) }}</span>
-                </div>
-            @endif
-            <div class="total-row final">
-                <span>TOTAL:</span>
-                <span>${{ number_format($sale->total_amount, 2) }}</span>
-            </div>
-        </div>
+        <div class="line"></div>
 
-        <!-- Payment Information -->
-        @if($sale->payments->count() > 0)
-            <div class="payment-info">
-                <div><strong>Payment Details:</strong></div>
-                @foreach($sale->payments as $payment)
-                    <div>{{ ucfirst($payment->method) }}: ${{ number_format($payment->amount, 2) }}</div>
-                @endforeach
-                @php
-                    $totalPaid = $sale->payments->sum('amount');
-                    $change = $totalPaid - $sale->total_amount;
-                @endphp
-                @if($change > 0)
-                    <div><strong>Change: ${{ number_format($change, 2) }}</strong></div>
-                @endif
-            </div>
+        <div class="total-row"><span>Subtotal</span><span>${{ number_format((float) ($sale->subtotal ?? 0), 2) }}</span></div>
+        @if((float) ($sale->tax_amount ?? 0) > 0)
+            <div class="total-row"><span>Tax</span><span>${{ number_format((float) $sale->tax_amount, 2) }}</span></div>
         @endif
+        <div class="total-row strong"><span>Total</span><span>${{ number_format((float) ($sale->total_amount ?? 0), 2) }}</span></div>
 
-        <!-- Footer -->
-        <div class="footer">
-            <div class="thank-you">Thank You for Your Purchase!</div>
-            <div>{{ $sale->branch->company->name }}</div>
-            @if($sale->notes)
-                <div style="margin-top: 10px;">
-                    <strong>Notes:</strong> {{ $sale->notes }}
-                </div>
-            @endif
-            <div style="margin-top: 10px;">
-                Items: {{ $sale->saleItems->sum('quantity') }} | 
-                Printed: {{ now()->format('M d, Y H:i') }}
-            </div>
-        </div>
+        <div class="line"></div>
+
+        <div class="payment-row"><span>Payment Type</span><span>{{ ucfirst($paymentType) }}</span></div>
+        <div class="payment-row"><span>Cashier Name</span><span>{{ $cashierName }}</span></div>
+
+        <div class="line"></div>
+
+        <div class="center">You have been served by Hexila POS</div>
+        <div class="center strong">Thank you for your visit</div>
     </div>
 
     <script>
-        // Auto print when page loads
         window.onload = function() {
             window.print();
-        }
+        };
     </script>
 </body>
 </html>

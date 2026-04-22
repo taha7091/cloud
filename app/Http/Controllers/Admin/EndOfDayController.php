@@ -11,9 +11,11 @@ use App\Models\SaleItem;
 use App\Models\Product;
 use App\Models\User;
 use Carbon\Carbon;
+use App\Traits\HasCompanyCurrencies;
 
 class EndOfDayController extends Controller
 {
+    use HasCompanyCurrencies;
     /**
      * Display historical sales page for web interface
      */
@@ -74,6 +76,16 @@ class EndOfDayController extends Controller
             ];
         });
 
-        return view('admin.reports.end-of-day', compact('historicalSales', 'days', 'startDate', 'endDate'));
+        $reportCurrency = $this->resolveReportCurrencyContext($user->company_id ?? null, $user->branch_id);
+        $baseSymbol = $reportCurrency['base']->symbol ?? $reportCurrency['base']->code ?? '$';
+
+        return view('admin.reports.end-of-day', compact(
+            'historicalSales',
+            'days',
+            'startDate',
+            'endDate',
+            'reportCurrency',
+            'baseSymbol'
+        ));
     }
 }

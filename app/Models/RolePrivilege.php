@@ -42,6 +42,8 @@ class RolePrivilege extends Model
         'can_manage_categories',
         'can_manage_pos_layouts',
         'can_manage_screen_setup',
+        'can_manage_customer_calls',
+        'can_view_customer_call_dashboard',
     ];
 
     protected $casts = [
@@ -76,6 +78,8 @@ class RolePrivilege extends Model
         'can_manage_categories' => 'boolean',
         'can_manage_pos_layouts' => 'boolean',
         'can_manage_screen_setup' => 'boolean',
+        'can_manage_customer_calls' => 'boolean',
+        'can_view_customer_call_dashboard' => 'boolean',
     ];
 
     public function companyRole()

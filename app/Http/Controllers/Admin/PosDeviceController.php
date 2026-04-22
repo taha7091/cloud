@@ -14,7 +14,8 @@ class PosDeviceController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $query = PosDevice::with(['branch.company']);
+        $query = PosDevice::with(['branch.company'])
+            ->whereNull('mac_address_reset_at');
 
         // Filter by company for non-master admins
         if (!$user->isMasterAdmin()) {
@@ -65,10 +66,12 @@ class PosDeviceController extends Controller
             'activated_devices' => (clone $query)->where('is_activated', true)->count(),
             'online_devices' => (clone $query)->where('last_seen', '>=', now()->subMinutes(5))->count(),
             'companies_with_devices' => $user->isMasterAdmin() ?
-                Company::whereHas('posDevices')->count() : 1,
+                Company::whereHas('posDevices', function ($q) {
+                    $q->whereNull('mac_address_reset_at');
+                })->count() : 1,
             'total_mac_devices' => $user->isMasterAdmin() ?
-                Company::all()->sum(function($company) { return $company->active_device_count; }) :
-                $user->company->active_device_count
+                PosDevice::whereNull('mac_address_reset_at')->where('is_activated', true)->count() :
+                PosDevice::whereNull('mac_address_reset_at')->where('is_activated', true)->whereHas('branch', function($q) use ($user) { $q->where('company_id', $user->company_id); })->count()
         ];
 
         return view('admin.pos-devices.index', compact('devices', 'companies', 'stats'));
@@ -107,13 +110,12 @@ class PosDeviceController extends Controller
         }
 
         // Check if company has reached device limit
-        $company = $branch->company;
-        $totalDevices = PosDevice::whereHas('branch', function($q) use ($company) {
-            $q->where('company_id', $company->id);
-        })->count();
+        $totalDevices = PosDevice::where('branch_id', $branch->id)
+            ->where('is_activated', true)
+            ->count();
 
-        if ($totalDevices >= $company->max_devices) {
-            return redirect()->back()->with('error', "Company has reached maximum device limit of {$company->max_devices} devices");
+        if ($totalDevices >= $branch->device_limit) {
+            return redirect()->back()->with('error', "Branch has reached maximum device limit of {$branch->device_limit} devices");
         }
 
         $device = PosDevice::create([

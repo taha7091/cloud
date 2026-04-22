@@ -64,10 +64,10 @@ class BranchController extends Controller
                     'branch_name' => $branch->name,
                     'company_id' => $company->id ?? null,
                     'company_name' => $company->name ?? 'Unknown Company',
-                    'device_limit' => $company->device_limit ?? 1,
-                    'active_devices' => $company->active_device_count ?? 0,
-                    'remaining_slots' => ($company->device_limit ?? 1) - ($company->active_device_count ?? 0),
-                    'can_activate_more' => ($company->active_device_count ?? 0) < ($company->device_limit ?? 1),
+                    'device_limit' => $branch->device_limit,
+                    'active_devices' => $branch->active_device_count,
+                    'remaining_slots' => $branch->remaining_device_slots,
+                    'can_activate_more' => $branch->canActivateMoreDevices(),
                     'license_valid' => $company ? $company->hasValidLicense() : false,
                     'license_expiry' => $company->license_expiry ?? null,
                     'status' => $branch->status ?? 'active'
@@ -77,6 +77,60 @@ class BranchController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Error fetching branch device info: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Get branch receipt configuration for the POS app.
+     */
+    public function getReceiptConfig(Request $request, $id)
+    {
+        try {
+            $user = $request->user();
+            $branch = Branch::with('company')->find($id);
+
+            if (!$branch) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Branch not found'
+                ], 404);
+            }
+
+            if ($user && $user->company_id && $branch->company_id !== $user->company_id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized to access this branch receipt configuration'
+                ], 403);
+            }
+
+            $meta = [
+                'name' => $branch->name ?: ($branch->company->name ?? 'Branch'),
+                'address' => $branch->address ?: ($branch->company->address ?? ''),
+                'registrationNumber' => $branch->registration_number ?? '',
+                'phone' => $branch->phone ?: ($branch->company->contact_phone ?? ''),
+            ];
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'name' => $meta['name'],
+                    'address' => $meta['address'],
+                    'registration_number' => $branch->registration_number ?? '',
+                    'phone' => $meta['phone'],
+                    'lines' => [
+                        $branch->receipt_line_1 ?? '',
+                        $branch->receipt_line_2 ?? '',
+                        $branch->receipt_line_3 ?? '',
+                        $branch->receipt_line_4 ?? '',
+                    ],
+                    'meta' => $meta,
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error fetching branch receipt configuration: ' . $e->getMessage()
             ], 500);
         }
     }

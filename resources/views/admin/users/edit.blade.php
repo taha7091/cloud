@@ -119,7 +119,7 @@
 
                 <div class="form-group">
                     <label for="role">User Role *</label>
-                    <select name="role" id="role" required>
+                    <select name="role" id="role" required onchange="toggleCompanyFieldsByRole()">
                         @foreach($allowedRoles as $role)
                             <option value="{{ $role }}" {{ old('role', $user->role) == $role ? 'selected' : '' }}>
                                 {{ ucfirst(str_replace('_', ' ', $role)) }}
@@ -132,7 +132,7 @@
                     @enderror
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="companyRoleGroup">
                     <label for="company_role_id">Custom Company Role (Optional)</label>
                     <select name="company_role_id" id="company_role_id">
                         <option value="">No Custom Role (Use Default Permissions)</option>
@@ -162,9 +162,10 @@
                     @endif
                 </div>
 
-                <div class="form-group">
-                    <label for="company_id">Company *</label>
-                    <select name="company_id" id="company_id" required onchange="updateBranches()">
+                <div class="form-group" id="companyGroup">
+                    <label for="company_id">Company</label>
+                    <select name="company_id" id="company_id" onchange="updateBranches()">
+                        <option value="">No Company</option>
                         @foreach($companies as $company)
                             <option value="{{ $company->id }}" 
                                     data-branches="{{ json_encode($company->branches->pluck('name', 'id')) }}"
@@ -182,7 +183,7 @@
                     @enderror
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="branchGroup">
                     <label for="branch_id">Branch (Optional)</label>
                     <select name="branch_id" id="branch_id">
                         <option value="">No specific branch</option>
@@ -242,9 +243,35 @@
             }
         }
 
+        function toggleCompanyFieldsByRole() {
+            const role = document.getElementById('role').value;
+            const isSupportRole = role === 'customer_support';
+            const companyGroup = document.getElementById('companyGroup');
+            const branchGroup = document.getElementById('branchGroup');
+            const companyRoleGroup = document.getElementById('companyRoleGroup');
+            const companySelect = document.getElementById('company_id');
+            const branchSelect = document.getElementById('branch_id');
+            const companyRoleSelect = document.getElementById('company_role_id');
+
+            if (isSupportRole) {
+                companySelect.value = '';
+                branchSelect.innerHTML = '<option value="">No specific branch</option>';
+                companyRoleSelect.value = '';
+                companyGroup.style.display = 'none';
+                branchGroup.style.display = 'none';
+                companyRoleGroup.style.display = 'none';
+            } else {
+                companyGroup.style.display = 'block';
+                branchGroup.style.display = 'block';
+                companyRoleGroup.style.display = 'block';
+                updateBranches();
+            }
+        }
+
         // Initialize on page load
         document.addEventListener('DOMContentLoaded', function() {
             updateBranches();
+            toggleCompanyFieldsByRole();
         });
     </script>
 </body>

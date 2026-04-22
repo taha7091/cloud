@@ -1,6 +1,18 @@
 @extends('layouts.admin')
 @section('title', isset($item) ? 'Edit Inventory Item' : 'New Inventory Item')
 @section('content')
+@php
+  $selectedLocationId = old('location_id', $item->location_id ?? null);
+  $initialPricingContext = $selectedLocationId && isset($locationPricingContexts[$selectedLocationId])
+      ? $locationPricingContexts[$selectedLocationId]
+      : ($pricingContext ?? []);
+  $pricingBranch = $initialPricingContext['branch'] ?? null;
+  $baseCurrency = $initialPricingContext['base_currency'] ?? null;
+  $secondaryCurrency = $initialPricingContext['secondary_currency'] ?? null;
+  $secondaryRate = $initialPricingContext['secondary_rate'] ?? null;
+  $baseCurrencyPrefix = $baseCurrency->symbol ?? $baseCurrency->code ?? '$';
+  $secondaryCurrencyPrefix = $secondaryCurrency->symbol ?? $secondaryCurrency->code ?? '-';
+@endphp
 <div class="container">
   <h2 class="mb-3">{{ isset($item) ? 'Edit Inventory Item' : 'Create Inventory Item' }}</h2>
   <form method="POST" action="{{ isset($item) ? route('admin.inventory-items.update',$item) : route('admin.inventory-items.store') }}">
@@ -89,8 +101,24 @@
             <option value="{{ $l->id }}" {{ old('location_id', $item->location_id ?? '') == $l->id ? 'selected' : '' }}>{{ $l->name }}</option>
           @endforeach
         </select></div>
-      <div class="col-md-4 mb-3"><label class="form-label">Cost Price</label>
-        <input type="number" step="0.0001" name="cost_price" value="{{ old('cost_price', $item->cost_price ?? 0) }}" class="form-control"></div>
+      <div class="col-md-4 mb-3">
+        <label class="form-label">Cost Price</label>
+        <div class="input-group">
+          <span class="input-group-text" id="baseCurrencyPrefix">{{ $baseCurrencyPrefix }}</span>
+          <input type="number" step="0.0001" name="cost_price" id="cost_price" value="{{ old('cost_price', $item->cost_price ?? 0) }}" class="form-control">
+        </div>
+      </div>
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label">Pricing Context</label>
+      <div class="form-text">
+        Branch: <strong id="pricingBranch">{{ $pricingBranch->name ?? 'No branch context found' }}</strong><br>
+        Main currency: <strong id="pricingBaseCurrency">{{ $baseCurrency ? $baseCurrency->code . ' - ' . $baseCurrency->name : 'Not configured' }}</strong><br>
+        Secondary currency: <strong id="pricingSecondaryCurrency">{{ $secondaryCurrency ? $secondaryCurrency->code . ' - ' . $secondaryCurrency->name : 'Not configured' }}</strong><br>
+        Rate: <strong id="pricingRate">{{ $secondaryRate ? number_format((float) $secondaryRate, 6) : 'Not configured' }}</strong><br>
+        Secondary cost: <strong><span id="secondaryCurrencyPrefix">{{ $secondaryCurrencyPrefix }}</span><span id="secondaryCostValue">{{ $secondaryRate ? number_format(((float) old('cost_price', $item->cost_price ?? 0)) * (float) $secondaryRate, 4) : '0.0000' }}</span></strong>
+      </div>
     </div>
 
     <div class="row">
@@ -111,4 +139,58 @@
     <a href="{{ route('admin.inventory-items.index') }}" class="btn btn-secondary">Cancel</a>
   </form>
 </div>
+
+<script>
+  const locationPricingContexts = @json($locationPricingContexts ?? []);
+
+  function formatRate(value) {
+    const numeric = Number(value || 0);
+    return numeric > 0 ? numeric.toFixed(6) : 'Not configured';
+  }
+
+  function formatMoney(value) {
+    return Number(value || 0).toFixed(4);
+  }
+
+  function updateInventoryPricingContext() {
+    const locationSelect = document.querySelector('select[name="location_id"]');
+    const costInput = document.getElementById('cost_price');
+    const selectedLocationId = locationSelect ? locationSelect.value : '';
+    const context = selectedLocationId && locationPricingContexts[selectedLocationId]
+      ? locationPricingContexts[selectedLocationId]
+      : null;
+
+    const baseSymbol = context?.base_currency?.symbol || context?.base_currency?.code || '$';
+    const secondarySymbol = context?.secondary_currency?.symbol || context?.secondary_currency?.code || '-';
+    const rate = Number(context?.secondary_rate || 0);
+    const cost = Number(costInput?.value || 0);
+
+    document.getElementById('baseCurrencyPrefix').textContent = baseSymbol;
+    document.getElementById('pricingBranch').textContent = context?.branch?.name || 'No branch context found';
+    document.getElementById('pricingBaseCurrency').textContent = context?.base_currency
+      ? `${context.base_currency.code} - ${context.base_currency.name}`
+      : 'Not configured';
+    document.getElementById('pricingSecondaryCurrency').textContent = context?.secondary_currency
+      ? `${context.secondary_currency.code} - ${context.secondary_currency.name}`
+      : 'Not configured';
+    document.getElementById('pricingRate').textContent = formatRate(rate);
+    document.getElementById('secondaryCurrencyPrefix').textContent = secondarySymbol;
+    document.getElementById('secondaryCostValue').textContent = formatMoney(rate > 0 ? cost * rate : 0);
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    const locationSelect = document.querySelector('select[name="location_id"]');
+    const costInput = document.getElementById('cost_price');
+
+    if (locationSelect) {
+      locationSelect.addEventListener('change', updateInventoryPricingContext);
+    }
+
+    if (costInput) {
+      costInput.addEventListener('input', updateInventoryPricingContext);
+    }
+
+    updateInventoryPricingContext();
+  });
+</script>
 @endsection

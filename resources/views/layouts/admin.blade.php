@@ -72,14 +72,36 @@
             height: 100%;
             background: var(--sidebar-bg);
             overflow-y: auto;
-            z-index: 1000;
-            transition: width 0.3s ease;
+            z-index: 1001;
+            transition: transform 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), width 0.3s ease;
+            -webkit-overflow-scrolling: touch;
         }
+
 
         .sidebar.collapsed {
             width: 0px;
             overflow: hidden;
         }
+
+        /* Mobile Backdrop */
+        .sidebar-backdrop {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .sidebar-backdrop.active {
+            display: block;
+            opacity: 1;
+        }
+
 
         .sidebar::-webkit-scrollbar {
             width: 6px;
@@ -502,17 +524,6 @@
             text-shadow: 0 2px 4px rgba(0,0,0,0.1);
         }
 
-        .brand-info {
-            font-size: 14px;
-            font-weight: 600;
-            color: #718096;
-            margin-left: 20px;
-            padding: 5px 10px;
-            background: rgba(102, 126, 234, 0.1);
-            border-radius: 6px;
-            border: 1px solid rgba(102, 126, 234, 0.2);
-        }
-
         .breadcrumb {
             font-size: 14px;
             color: #718096;
@@ -529,31 +540,6 @@
             display: flex;
             align-items: center;
             gap: 20px;
-        }
-
-        /* Brand Switcher */
-        .brand-switcher select {
-            background: rgba(255, 255, 255, 0.9);
-            border: 2px solid rgba(102, 126, 234, 0.2);
-            border-radius: 8px;
-            padding: 8px 12px;
-            font-size: 12px;
-            font-weight: 500;
-            color: #2c3e50;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            outline: none;
-            min-width: 120px;
-        }
-
-        .brand-switcher select:hover {
-            border-color: rgba(102, 126, 234, 0.4);
-            background: rgba(255, 255, 255, 1);
-        }
-
-        .brand-switcher select:focus {
-            border-color: #667eea;
-            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
         }
 
         /* Language Switcher */
@@ -1142,7 +1128,7 @@
 </head>
 <body class="theme-{{ Session::get('theme', 'light') }}">
     <!-- Sidebar -->
-    <div class="sidebar" id="sidebar">
+    <div class="sidebar" id="sidebar" role="navigation" aria-label="Main navigation">
         <!-- Search Bar -->
         <div class="sidebar-search">
             <div class="search-container">
@@ -1152,342 +1138,299 @@
         </div>
 
         <div class="sidebar-menu">
-            @php
-                $u = Auth::user();
-                $visibleSections = ($u && $u->companyRole && is_array($u->companyRole->visible_sections)) ? $u->companyRole->visible_sections : null;
-            @endphp
+<!-- Mobile Backdrop -->
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-            @if(Auth::user()->isMasterAdmin())
-                <!-- Master Admin Menu - Simple and focused -->
-                <div class="menu-section">
-                    <div class="menu-section-title">Dashboard</div>
-                    <a href="{{ route('layouts.admin') }}" class="menu-item {{ request()->routeIs('layouts.admin') ? 'active' : '' }}">
-                        <i>📊</i> <span>Overview</span>
-                    </a>
-                </div>
-                <div class="menu-section">
-                    <div class="menu-section-title">Master Management</div>
-                    <a href="{{ route('admin.companies.index') }}" class="menu-item {{ request()->routeIs('admin.companies.*') ? 'active' : '' }}">
-                        <i>🏢</i> <span>Companies</span>
-                    </a>
-                    <a href="{{ route('admin.brands.index') }}" class="menu-item {{ request()->routeIs('admin.brands.*') ? 'active' : '' }}">
-                        <i>🏷️</i> <span>Brands</span>
-                    </a>
-                <a  href="{{ route('admin.branches.index') }}"  class="menu-item">
-                        <i>🏪</i> <span>Branches</span>
-                    </a>
-                    <a href="{{ route('admin.mac-management.index') }}" class="menu-item {{ request()->routeIs('admin.mac-management.*') ? 'active' : '' }}">
-                        <i>💻</i> <span>MAC Management</span>
-                    </a>
-                    <a href="{{ route('admin.company-change-requests.index') }}" class="menu-item {{ request()->routeIs('admin.company-change-requests.*') ? 'active' : '' }}">
-                        <i>🔄</i> <span>Change Requests</span>
-                    </a>
-                    <a href="{{ route('admin.settings.index') }}" class="menu-item {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
-    <i class="menu-icon">⚙️</i> <span>Settings</span>
-</a>
-                </div>
-            @elseif(Auth::user()->isAdmin())
-                <!-- Company Admin Menu - New Modern Design -->
-                <!-- Back Office Section -->
-            <div class="menu-section-header">
+    @php
+        $u = Auth::user();
+        $visibleSections = ($u && $u->companyRole && is_array($u->companyRole->visible_sections)) ? $u->companyRole->visible_sections : null;
+        $hasScopedSections = is_array($visibleSections) && count($visibleSections) > 0;
+        $showSection = function (string $section, bool $default = false) use ($visibleSections, $hasScopedSections) {
+            if (!$hasScopedSections) {
+                return $default;
+            }
+
+            return in_array($section, $visibleSections, true);
+        };
+        $canViewProducts = $u?->hasPrivilege('can_view_products')
+            || $u?->hasPrivilege('can_add_products')
+            || $u?->hasPrivilege('can_edit_products');
+        $canViewReports = $u?->hasPrivilege('can_view_reports') || $u?->hasPrivilege('can_view_daily_reports');
+        $canManageInventory = $u?->hasPrivilege('can_manage_inventory');
+        $canAccessSettings = $u?->hasPrivilege('can_access_settings');
+        $canViewSupportCalls = $u?->hasPrivilege('can_manage_customer_calls') || $u?->hasSupportPermission('customer_calls');
+        $canViewSupportDashboard = $u?->hasPrivilege('can_view_customer_call_dashboard') || $u?->hasSupportPermission('support_dashboard');
+        $canViewSupportSection = $canViewSupportCalls || $canViewSupportDashboard;
+        $canViewSupportPages = $u?->hasSupportPermission('companies')
+            || $u?->hasSupportPermission('brands')
+            || $u?->hasSupportPermission('branches')
+            || $u?->hasSupportPermission('mac_management')
+            || $u?->hasSupportPermission('change_requests')
+            || $u?->hasSupportPermission('settings');
+    @endphp
+
+    {{-- 1. MASTER ADMIN --}}
+    @if(Auth::user()->isMasterAdmin())
+        <div class="menu-section">
+            <div class="menu-section-title">Dashboard</div>
+            <a href="{{ route('admin.master-dashboard') }}" class="menu-item {{ request()->routeIs('admin.master-dashboard') ? 'active' : '' }}">
+                <i>👑</i> <span>Master Dashboard</span>
+            </a>
+        </div>
+
+        <div class="menu-section">
+            <div class="menu-section-title">Master Management</div>
+            <a href="{{ route('admin.companies.index') }}" class="menu-item"><i>🏢</i> <span>Companies</span></a>
+            <a href="{{ route('admin.brands.index') }}" class="menu-item"><i>🏷️</i> <span>Brands</span></a>
+            <a href="{{ route('admin.branches.index') }}" class="menu-item"><i>🏪</i> <span>Branches</span></a>
+            <a href="{{ route('admin.customer-calls.index') }}" class="menu-item"><i>📞</i> <span>Customer Calls</span></a>
+            <a href="{{ route('admin.customer-calls.dashboard') }}" class="menu-item"><i>📋</i> <span>Support Dashboard</span></a>
+            <a href="{{ route('admin.customer-support-privileges.index') }}" class="menu-item"><i>🛡️</i> <span>Support Privileges</span></a>
+            <a href="{{ route('admin.mac-management.index') }}" class="menu-item"><i>💻</i> <span>MAC Management</span></a>
+            <a href="{{ route('admin.company-change-requests.index') }}" class="menu-item"><i>🔄</i> <span>Change Requests</span></a>
+            <a href="{{ route('admin.settings.index') }}" class="menu-item"><i>⚙️</i> <span>Settings</span></a>
+            <a href="{{ route('admin.users.index') }}" class="menu-item"><i>👥</i> <span>All Users</span></a>
+        </div>
+
+    {{-- 2. COMPANY ADMIN --}}
+    @elseif(Auth::user()->isAdmin())
+        {{-- Dashboard & Reports First --}}
+         <div class="menu-section-header">
                 <div class="section-icon">🏢</div>
                 <div class="section-title">Back Office</div>
-                <div class="section-toggle">—</div>
-            </div>
-            <div class="menu-section-content">
-                <a href="{{ route('layouts.admin') }}" class="menu-item {{ request()->routeIs('layouts.admin') ? 'active' : '' }}">
-                    <i class="menu-icon">📊</i> <span>Dashboard</span>
-                </a>
-                <a href="{{ route('admin.reports.index') }}" class="menu-item {{ request()->routeIs('admin.reports.*') ? 'active' : '' }}">
-                    <i class="menu-icon">�</i> <span>Reports</span>
-                </a>
                
             </div>
-                <a href="{{ route('admin.reports.end-of-day') }}" class="menu-item {{ request()->routeIs('reports.end-of-day') ? 'active' : '' }}">
-                    <i class="menu-icon">🔚</i> <span>End of Day</span>
+
+        <div class="menu-section-content">
+            <a href="{{ route('layouts.admin') }}" class="menu-item"><i>📊</i> <span>Dashboard</span></a>
+            <a href="{{ route('admin.reports.index') }}" class="menu-item"><i>📈</i> <span>Reports</span></a>
+        </div>
+
+        {{-- Setup Section --}}
+        <div class="collapsible-section">
+            <div class="collapsible-header" onclick="toggleSection(this)">
+                <span>Setup</span><i class="toggle-icon">+</i>
+            </div>
+            <div class="collapsible-content">
+                <a href="{{ route('admin.categories.index') }}" class="menu-item">📂 <span>Categories</span></a>
+                <a href="{{ route('admin.divisions.index') }}" class="menu-item">📋 <span>Divisions</span></a>
+                <a href="{{ route('admin.groups.index') }}" class="menu-item">👥 <span>Groups</span></a>
+                <a href="{{ route('admin.products.index') }}" class="menu-item">📦 <span>Sales Items</span></a>
+                <a href="{{ route('admin.departments.index') }}" class="menu-item">🏪 <span>Departments</span></a>
+                <a href="{{ route('admin.restaurant-tables.index') }}" class="menu-item">🍽️ <span>Tables</span></a>
+                <a href="{{ route('admin.screens.index') }}" class="menu-item">🖥️ <span>Screen Setup</span></a>
+                <a href="{{ route('admin.discounts.index') }}" class="menu-item">💸 <span>Discounts</span></a>
+                <a href="{{ route('admin.payment-types.index') }}" class="menu-item">💳 <span>Payment Types</span></a>
+                <a href="{{ route('admin.currencies.index') }}" class="menu-item">💰 <span>Currencies</span></a>
+            </div>
+        </div>
+
+        {{-- Employee Management --}}
+        <div class="collapsible-section">
+            <div class="collapsible-header" onclick="toggleSection(this)">
+                <span>Employee Management</span><i class="toggle-icon">+</i>
+            </div>
+            <div class="collapsible-content">
+                <a href="{{ route('admin.roles.index') }}" class="menu-item">🎭 <span>Role Setup</span></a>
+                <a href="{{ route('admin.cashier-privileges.index') }}" class="menu-item">🛡️ <span>Privileges</span></a>
+                <a href="{{ route('admin.users.index') }}" class="menu-item">☁️ <span>Users</span></a>
+
+            </div>
+        </div>
+
+        {{-- Customers --}}
+        <div class="collapsible-section">
+            <div class="collapsible-header" onclick="toggleSection(this)">
+                <span>Customer Management</span><i class="toggle-icon">+</i>
+            </div>
+            <div class="collapsible-content">
+                <a href="{{ route('admin.customers.index') }}" class="menu-item">👤 <span>Customers</span></a>
+                <a href="{{ route('admin.customer-groups.index') }}" class="menu-item">👥 <span>Customer Groups</span></a>
+            </div>
+        </div>
+
+        {{-- Inventory Section --}}
+        <div class="menu-section-header"class="collapsible-header" onclick="toggleSection(this)">
+            <div class="section-icon">📦</div>
+            <div class="section-title">Inventory</div>
+        </div>
+        <div class="menu-section-content">
+            <a href="{{ route('admin.inventory.dashboard') }}" class="menu-item">📊 <span>Inv Dashboard</span></a>
+            <a href="{{ route('admin.reports.inventory-status') }}" class="menu-item">📋 <span>Inventory Report</span></a>
+            
+            <div class="collapsible-section">
+                <div class="collapsible-header" onclick="toggleSection(this)">
+                    <span>Actions</span><i class="toggle-icon">+</i>
+                </div>
+                <div class="collapsible-content">
+                    <a href="{{ route('admin.inventory.index') }}" class="menu-item">📋 <span>Inventory</span></a>
+                    <a href="{{ route('admin.recipes.index') }}" class="menu-item">📖 <span>Recipes</span></a>
+                    <a href="{{ route('admin.inventory-purchases.index') }}" class="menu-item">🧾 <span>Purchases</span></a>
+                    <a href="{{ route('admin.inventory-adjustments.count') }}" class="menu-item">🛠️ <span>Stock Count</span></a>
+                    <a href="{{ route('admin.wastage.index') }}" class="menu-item">🗑️ <span>Wastage</span></a>
+                    <a href="{{ route('admin.sales.index') }}" class="menu-item">💰 <span>Sales</span></a>
+                    <a href="{{ route('admin.cloud-sales.index') }}" class="menu-item">☁️ <span>Cloud Sales</span></a>
+                </div>
+            </div>
+
+            <div class="collapsible-section">
+                <div class="collapsible-header" onclick="toggleSection(this)">
+                    <span>Setup</span><i class="toggle-icon">+</i>
+                </div>
+                <div class="collapsible-content">
+                    <a href="{{ route('admin.inventory-units.index') }}" class="menu-item">📏 <span>Units</span></a>
+                    <a href="{{ route('admin.inventory-locations.index') }}" class="menu-item">📍 <span>Locations</span></a>
+                    <a href="{{ route('admin.inventory-suppliers.index') }}" class="menu-item">🏷️ <span>Suppliers</span></a>
+                    <a href="{{ route('admin.inv-categories.index') }}" class="menu-item">🗂️ <span>Categories</span></a>
+                    <a href="{{ route('admin.inv-divisions.index') }}" class="menu-item">🧩 <span>Divisions</span></a>
+                    <a href="{{ route('admin.inv-groups.index') }}" class="menu-item">📚 <span>Groups</span></a>
+                    <a href="{{ route('admin.inventory-items.index') }}" class="menu-item">🧰 <span>Products</span></a>
+                </div>
+            </div>
+        </div>
+
+        {{-- Setting --}}
+        <a href="{{ route('admin.settings.index') }}" class="menu-item"><i>⚙️</i> <span>Settings</span></a>
+
+    {{-- 3. MANAGER --}}
+    @elseif(Auth::user()->isManager())
+        <div class="menu-section">
+            <div class="menu-section-title">Back Office Setup</div>
+            <a href="{{ route('admin.reports.index') }}" class="menu-item"><i>📈</i> <span>Reports</span></a>
+            
+           <a href="{{ route('admin.categories.index') }}" class="menu-item">📂 <span>Categories</span></a>
+                <a href="{{ route('admin.divisions.index') }}" class="menu-item">📋 <span>Divisions</span></a>
+                <a href="{{ route('admin.groups.index') }}" class="menu-item">👥 <span>Groups</span></a>
+            <a href="{{ route('admin.products.index') }}" class="menu-item">📦 <span>Sales Items</span></a>
+        </div>
+        <div class="menu-section">
+            <div class="menu-section-title">Inventory</div>
+            <a href="{{ route('admin.inventory.dashboard') }}" class="menu-item">📊 <span>Inv Dashboard</span></a>
+            <a href="{{ route('admin.reports.inventory-status') }}" class="menu-item">📋 <span>Inv Report</span></a>
+            <div class="collapsible-section">
+                <div class="collapsible-header" onclick="toggleSection(this)">
+                    <span>Inv Setup</span><i class="toggle-icon">+</i>
+                </div>
+                <div class="collapsible-content">
+             
+                    <a href="{{ route('admin.inventory-items.index') }}" class="menu-item">🧰 <span>Inv Items</span></a>
+                </div>
+            </div>
+        </div>
+
+    {{-- 4. CUSTOMER SUPPORT --}}
+    @elseif($u->isCustomerSupport())
+        @if($canViewSupportSection)
+        <div class="collapsible-section">
+            <div class="collapsible-header" onclick="toggleSection(this)">
+                <span>Customer Support</span>
+                <i class="toggle-icon">+</i>
+            </div>
+            <div class="collapsible-content">
+                @if($canViewSupportCalls)
+                <a href="{{ route('admin.customer-calls.index') }}" class="menu-item {{ request()->routeIs('admin.customer-calls.index') ? 'active' : '' }}">
+                     <span>Customer Calls</span>
                 </a>
-
-
-            <!-- Collapsible Sections -->
-            @if($visibleSections === null || in_array('setup', $visibleSections))
-
-            <div class="collapsible-section">
-                <div class="collapsible-header" onclick="toggleSection(this)">
-                    <span>Setup</span>
-                    <i class="toggle-icon">+</i>
-                </div>
-                <div class="collapsible-content">
-                    @if(Auth::user()->isMasterAdmin())
-                        <a href="{{ route('admin.companies.index') }}" class="menu-item {{ request()->routeIs('admin.companies.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🏢</i> <span>Companies</span>
-                        </a>
-                        <a href="{{ route('admin.brands.index') }}" class="menu-item {{ request()->routeIs('admin.brands.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🏷️</i> <span>Brands</span>
-                        </a>
-                        <a href="{{ route('admin.mac-management.index') }}" class="menu-item {{ request()->routeIs('admin.mac-management.*') ? 'active' : '' }}">
-                            <i class="menu-icon">�</i> <span>MAC Management</span>
-                        </a>
-                        <a href="{{ route('admin.settings.index') }}" class="menu-item {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
-    <i class="menu-icon">⚙️</i> <span>Settings</span>
-</a>
-                    @endif
-                        @if(Auth::user()->hasPrivilege('can_manage_categories'))
-                        <a href="{{ route('admin.categories.index') }}" class="menu-item {{ request()->routeIs('admin.categories.*') ? 'active' : '' }}">
-                            <i class="menu-icon">📂</i> <span>Categories</span>
-                        </a>
-                        <a href="{{ route('admin.divisions.index') }}" class="menu-item {{ request()->routeIs('admin.divisions.*') ? 'active' : '' }}">
-                            <i class="menu-icon">📋</i> <span>Divisions</span>
-                        </a>
-                        <a href="{{ route('admin.groups.index') }}" class="menu-item {{ request()->routeIs('admin.groups.*') ? 'active' : '' }}">
-                            <i class="menu-icon">�</i> <span>Groups</span>
-                        </a>
-                         <a href="{{ route('admin.departments.index') }}" class="menu-item {{ request()->routeIs('admin.groups.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🏪</i> <span>Departments</span>
-                        </a>
-                         <a href="{{ route('admin.restaurant-tables.index') }}" class="menu-item {{ request()->routeIs('admin.groups.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🍽️</i> <span>Tables</span>
-                        </a>
-                        @endif
-                        @if(Auth::user()->hasPrivilege('can_view_products'))
-                        <a href="{{ route('admin.products.index') }}" class="menu-item {{ request()->routeIs('admin.products.*') ? 'active' : '' }}">
-                            <i class="menu-icon">�</i> <span>Products</span>
-                        </a>
-                        @endif
-                        {{-- Removed POS Layouts link to remove POS Layout from dashboard/sidebar --}}
-                        {{-- @if(($visibleSections === null || in_array('pos_layouts', $visibleSections)) && Auth::user()->hasPrivilege('can_manage_pos_layouts'))
-                        <a href="{{ route('admin.pos-layouts.index') }}" class="menu-item {{ request()->routeIs('admin.pos-layouts.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🎨</i> <span>POS Layouts</span>
-                        </a>
-                        @endif --}}
-                        @if(($visibleSections === null || in_array('screen_setup', $visibleSections)) && Auth::user()->hasPrivilege('can_manage_screen_setup'))
-                        <a href="{{ route('admin.screens.index') }}" class="menu-item {{ request()->routeIs('admin.screens.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🖥️</i> <span>Screen Setup</span>
-                        </a>
-                        <a href="{{ route('admin.discounts.index') }}" class="menu-item {{ request()->routeIs('admin.discounts.*') ? 'active' : '' }}">
-    <i class="menu-icon">💸</i> <span>Discounts</span>
-</a>
-
-                        @endif
-
-                </div>
-            </div>
-
-            @endif
-
-            @if($visibleSections === null || in_array('employees', $visibleSections))
-
-            <div class="collapsible-section">
-                <div class="collapsible-header" onclick="toggleSection(this)">
-                    <span>Employees</span>
-                    <i class="toggle-icon">+</i>
-                </div>
-                <div class="collapsible-content">
-                        @if(Auth::user()->isAdmin() || Auth::user()->isMasterAdmin())
-                        <a href="{{ route('admin.roles.index') }}" class="menu-item {{ request()->routeIs('admin.roles.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🎭</i> <span>Role Setup</span>
-                        </a>
-                        @endif
-                        @if(Auth::user()->hasPrivilege('can_view_users'))
-                        <a href="{{ route('admin.users.index') }}?role=cashier" class="menu-item {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
-                            <i class="menu-icon">👥</i> <span>Cashiers</span>
-                        </a>
-                        <a href="{{ route('admin.cashier-privileges.index') }}" class="menu-item {{ request()->routeIs('admin.cashier-privileges.*') ? 'active' : '' }}">
-                            <i class="menu-icon">⚙️</i> <span>Privileges</span>
-                        </a>
-                        @endif
-                    @if(Auth::user()->isMasterAdmin())
-                        <a href="{{ route('admin.users.index') }}" class="menu-item {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
-                            <i class="menu-icon">�</i> <span>All Users</span>
-                        </a>
-                    @endif
-
-
-                </div>
-            </div>
-            @endif
-
-
-            @if($visibleSections === null || in_array('customers', $visibleSections))
-
-            <div class="collapsible-section">
-                <div class="collapsible-header" onclick="toggleSection(this)">
-                    <span>Customers</span>
-                    <i class="toggle-icon">+</i>
-                </div>
-                <div class="collapsible-content">
-                        <a href="{{ route('admin.customers.index') }}" class="menu-item {{ request()->routeIs('admin.customers.*') ? 'active' : '' }}">
-                            <i class="menu-icon">👤</i> <span>Customers</span>
-                        </a>
-                        <a href="{{ route('admin.customer-groups.index') }}" class="menu-item {{ request()->routeIs('admin.customer-groups.*') ? 'active' : '' }}">
-                            <i class="menu-icon">👥</i> <span>Customer Groups</span>
-                        </a>
-
-
-                </div>
-            </div>
-            @endif
-
-
-            @if($visibleSections === null || in_array('calendar', $visibleSections))
-
-            <div class="collapsible-section">
-                <div class="collapsible-header" onclick="toggleSection(this)">
-                    <span>Calendar</span>
-                    <i class="toggle-icon">+</i>
-                </div>
-                <div class="collapsible-content">
-                <a href="#" onclick="alert('End of Day feature coming soon!')" class="menu-item">
-                        <i class="menu-icon">�</i> <span>Events</span>
-                    </a>
-                <a href="#" onclick="alert('End of Day feature coming soon!')" class="menu-item">
-                        <i class="menu-icon">⏰</i> <span>Schedule</span>
-                    </a>
-
-
-                </div>
-            </div>
-            @endif
-            @if(Auth::user()->isAdmin() || Auth::user()->isManager())
-                        <a href="{{ route('admin.cloud-users.index') }}" class="menu-item {{ request()->routeIs('admin.cloud-users.*') ? 'active' : '' }}">
-                            <i class="menu-icon">☁️</i> <span>Cloud Users</span>
-                        </a>
-                        <a href="{{ route('admin.pos-users.index') }}" class="menu-item {{ request()->routeIs('admin.pos-users.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🖥️</i> <span>POS Users</span>
-                        </a>
-                        @endif
-
-                        
-
-
-            <!-- Stock Management Section -->
-            <div class="menu-section-header">
-                <div class="section-icon">📦</div>
-                <div class="section-title">Stock Management</div>
-                <div class="section-toggle">—</div>
-            </div>
-            <div class="menu-section-content">
-                <a href="{{ route('admin.inventory.dashboard') }}" class="menu-item">
-                    <i class="menu-icon">📊</i> <span>Dashboard</span>
+                @endif
+                @if($canViewSupportDashboard)
+                <a href="{{ route('admin.customer-calls.dashboard') }}" class="menu-item {{ request()->routeIs('admin.customer-calls.dashboard') ? 'active' : '' }}">
+                     <span>Support Dashboard</span>
                 </a>
-                <a href="{{ route('admin.reports.index') }}" class="menu-item {{ request()->routeIs('admin.reports.*') ? 'active' : '' }}">
-                    <i class="menu-icon">�</i> <span>Reports</span>
+                @endif
+            </div>
+        </div>
+        @endif
+
+        @if($canViewSupportPages)
+        <div class="collapsible-section">
+            <div class="collapsible-header" onclick="toggleSection(this)">
+                <span>Support Access</span>
+                <i class="toggle-icon">+</i>
+            </div>
+            <div class="collapsible-content">
+                @if($u->hasSupportPermission('companies'))
+                <a href="{{ route('admin.customer-support-pages.companies') }}" class="menu-item {{ request()->routeIs('admin.customer-support-pages.companies') ? 'active' : '' }}">
+                     <span>Companies</span>
                 </a>
+                @endif
+                @if($u->hasSupportPermission('brands'))
+                <a href="{{ route('admin.customer-support-pages.brands') }}" class="menu-item {{ request()->routeIs('admin.customer-support-pages.brands') ? 'active' : '' }}">
+                     <span>Brands</span>
+                </a>
+                @endif
+                @if($u->hasSupportPermission('branches'))
+                <a href="{{ route('admin.customer-support-pages.branches') }}" class="menu-item {{ request()->routeIs('admin.customer-support-pages.branches') ? 'active' : '' }}">
+                     <span>Branches</span>
+                </a>
+                @endif
+                @if($u->hasSupportPermission('mac_management'))
+                <a href="{{ route('admin.customer-support-pages.mac-management') }}" class="menu-item {{ request()->routeIs('admin.customer-support-pages.mac-management') ? 'active' : '' }}">
+                     <span>MAC Management</span>
+                </a>
+                @endif
+                @if($u->hasSupportPermission('change_requests'))
+                <a href="{{ route('admin.customer-support-pages.change-requests') }}" class="menu-item {{ request()->routeIs('admin.customer-support-pages.change-requests') ? 'active' : '' }}">
+                     <span>Change Requests</span>
+                </a>
+                @endif
+                @if($u->hasSupportPermission('settings'))
+                <a href="{{ route('admin.customer-support-pages.settings') }}" class="menu-item {{ request()->routeIs('admin.customer-support-pages.settings') ? 'active' : '' }}">
+                     <span>Settings</span>
+                </a>
+                @endif
             </div>
+        </div>
+        @endif
 
-            <div class="collapsible-section">
-                <div class="collapsible-header" onclick="toggleSection(this)">
-                    <span>Actions</span>
-                    <i class="toggle-icon">+</i>
-                </div>
-                <div class="collapsible-content">
+    {{-- 5. CASHIER / CUSTOM ROLE --}}
+    @else
+        <div class="menu-section">
+            <div class="menu-section-title">Back Office Setup</div>
 
-                    <a href="{{ route('admin.inventory.index') }}" class="menu-item {{ request()->routeIs('admin.inventory.*') ? 'active' : '' }}">
-                        <i class="menu-icon">📋</i> <span>Inventory</span>
-                    </a>
-                    <a href="{{ route('admin.recipes.index') }}" class="menu-item {{ request()->routeIs('admin.recipes.*') ? 'active' : '' }}">
-                        <i class="menu-icon">📖</i> <span>Recipes</span>
-                    </a>
-
-                        <a href="{{ route('admin.inventory-purchases.index') }}" class="menu-item {{ request()->routeIs('admin.inventory-purchases.*') ? 'active' : '' }}">
-                            <i class="menu-icon">🧾</i> <span>Purchases</span>
-                        </a>
-                    <a href="{{ route('admin.inventory-adjustments.count') }}" class="menu-item {{ request()->routeIs('admin.inventory-adjustments.count') ? 'active' : '' }}">
-                        <i class="menu-icon">🛠️</i> <span>Stock Count</span>
-                    </a>
-                    <a href="{{ route('admin.wastage.index') }}" class="menu-item {{ request()->routeIs('admin.wastage.*') ? 'active' : '' }}">
-                        <i class="menu-icon">🗑️</i> <span>Wastage</span>
-                    </a>
-
-                    <a href="{{ route('admin.sales.index') }}" class="menu-item {{ request()->routeIs('admin.sales.index') ? 'active' : '' }}">
-                        <i class="menu-icon">💰</i> <span>Sales</span>
-                    </a>
-                    <a href="{{ route('admin.cloud-sales.index') }}" class="menu-item {{ request()->routeIs('admin.cloud-sales.index') ? 'active' : '' }}">
-                        <i class="menu-icon">☁️</i> <span>Cloud Sales</span>
-                    </a>
-                </div>
-            </div>
-
-
-            <div class="collapsible-section">
-                <div class="collapsible-header" onclick="toggleSection(this)">
-                    <span>Setup</span>
-                    <i class="toggle-icon">+</i>
-                </div>
-                <div class="collapsible-content">
-                    <a href="{{ route('admin.inventory-units.index') }}" class="menu-item {{ request()->routeIs('admin.inventory-units.*') ? 'active' : '' }}">
-                        <i class="menu-icon">📏</i> <span>Units</span>
-                    </a>
-                    <a href="{{ route('admin.inventory-suppliers.index') }}" class="menu-item {{ request()->routeIs('admin.inventory-suppliers.*') ? 'active' : '' }}">
-                        <i class="menu-icon">🏷️</i> <span>Suppliers</span>
-                    </a>
-                    <a href="{{ route('admin.inventory-locations.index') }}" class="menu-item {{ request()->routeIs('admin.inventory-locations.*') ? 'active' : '' }}">
-                        <i class="menu-icon">📦</i> <span>Locations</span>
-                    </a>
-                    <a href="{{ route('admin.inv-categories.index') }}" class="menu-item {{ request()->routeIs('admin.inv-categories.*') ? 'active' : '' }}">
-                        <i class="menu-icon">🗂️</i> <span>Inv Categories</span>
-                    </a>
-                    <a href="{{ route('admin.inv-divisions.index') }}" class="menu-item {{ request()->routeIs('admin.inv-divisions.*') ? 'active' : '' }}">
-                        <i class="menu-icon">🧩</i> <span>Inv Divisions</span>
-                    </a>
-                    <a href="{{ route('admin.inv-groups.index') }}" class="menu-item {{ request()->routeIs('admin.inv-groups.*') ? 'active' : '' }}">
-                        <i class="menu-icon">📚</i> <span>Inv Groups</span>
-                    </a>
-                    <a href="{{ route('admin.inventory-items.index') }}" class="menu-item {{ request()->routeIs('admin.inventory-items.*') ? 'active' : '' }}">
-                        <i class="menu-icon">🧰</i> <span>Inv Items</span>
-                    </a>
-                </div>
-                <a href="{{ route('admin.settings.index') }}" class="menu-item {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
-    <i class="menu-icon">⚙️</i> <span>Settings</span>
-</a>
-            </div>
-            @elseif(Auth::user()->isManager())
-                <!-- Manager Menu - Limited Access -->
-                <div class="menu-section">
-                    <div class="menu-section-title">Dashboard</div>
-                    <a href="{{ route('layouts.admin') }}" class="menu-item {{ request()->routeIs('layouts.admin') ? 'active' : '' }}">
-                        <i>📊</i> <span>Overview</span>
-                    </a>
-                </div>
-                <div class="menu-section">
-                    <div class="menu-section-title">Staff Management</div>
-                    <a href="{{ route('admin.users.index') }}?role=cashier" class="menu-item {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
-                        <i>👥</i> <span>Cashiers</span>
-                    </a>
-                    <a href="{{ route('admin.cashier-privileges.index') }}" class="menu-item {{ request()->routeIs('admin.cashier-privileges.*') ? 'active' : '' }}">
-                        <i>⚙️</i> <span>Cashier Privileges</span>
-                    </a>
-                </div>
-                <div class="menu-section">
-                    <div class="menu-section-title">Operations</div>
-                    <a href="{{ route('admin.sales.index') }}" class="menu-item {{ request()->routeIs('admin.sales.*') ? 'active' : '' }}">
-                        <i>💰</i> <span>Sales</span>
-                    </a>
-                    <a href="{{ route('admin.reports.index') }}" class="menu-item {{ request()->routeIs('admin.reports.*') ? 'active' : '' }}">
-                        <i>📈</i> <span>Reports</span>
-                    </a>
-                </div>
-            @else
-                <!-- Cashier/POS User Menu - Basic Access -->
-                <div class="menu-section">
-                    <div class="menu-section-title">Dashboard</div>
-                    <a href="{{ route('layouts.admin') }}" class="menu-item {{ request()->routeIs('layouts.admin') ? 'active' : '' }}">
-                        <i>📊</i> <span>Overview</span>
-                    </a>
-                </div>
-                <div class="menu-section">
-                    <div class="menu-section-title">Products</div>
-                    <a href="{{ route('admin.products.index') }}" class="menu-item {{ request()->routeIs('admin.products.*') ? 'active' : '' }}">
-                        <i>📦</i> <span>Products</span>
-                    </a>
-                </div>
-                <div class="menu-section">
-                    <div class="menu-section-title">System</div>
-                    <a href="{{ route('admin.settings.index') }}" class="menu-item {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
-                        <i>⚙️</i> <span>Settings</span>
-                    </a>
-                </div>
+            @if($canViewReports)
+            <a href="{{ route('admin.reports.index') }}" class="menu-item"><i>📈</i> <span>Reports</span></a>
+            @endif
+            @if($canViewProducts && $showSection('setup', true))
+            <a href="{{ route('admin.products.index') }}" class="menu-item">📦 <span>Sales Items</span></a>
             @endif
         </div>
+        @if($canManageInventory)
+        <div class="menu-section">
+            <div class="menu-section-title">Inventory</div>
+            <a href="{{ route('admin.inventory.dashboard') }}" class="menu-item">📊 <span>Inv Dashboard</span></a>
+            <a href="{{ route('admin.inventory-items.index') }}" class="menu-item">🧰 <span>Inv Items</span></a>
+        </div>
+        @endif
+        @if($canAccessSettings)
+        <div class="menu-section">
+            <div class="menu-section-title">Settings</div>
+            <a href="{{ route('admin.settings.index') }}" class="menu-item"><i>⚙️</i> <span>Settings</span></a>
+        </div>
+        @endif
+    @endif
+
+    {{-- 6. CUSTOMER SUPPORT (Independent Privileges) --}}
+@if($canViewSupportSection && !$u->isAdmin() && !$u->isCustomerSupport() && $showSection('customer_support', true))
+    <div class="collapsible-section">
+        <div class="collapsible-header" onclick="toggleSection(this)">
+            <span>Customer Support</span>
+            <i class="toggle-icon">+</i>
+        </div>
+        <div class="collapsible-content">
+            @if($canViewSupportCalls)
+            <a href="{{ route('admin.customer-calls.index') }}" class="menu-item {{ request()->routeIs('admin.customer-calls.index') ? 'active' : '' }}">
+                <i>📞</i> <span>Customer Calls</span>
+            </a>
+            @endif
+            @if($canViewSupportDashboard)
+            <a href="{{ route('admin.customer-calls.dashboard') }}" class="menu-item {{ request()->routeIs('admin.customer-calls.dashboard') ? 'active' : '' }}">
+                <i>📋</i> <span>Support Dashboard</span>
+            </a>
+            @endif
+        </div>
+    </div>
+@endif
+</div>
     </div>
 
     <!-- External Toggle Button -->
@@ -1502,27 +1445,8 @@
             <div>
                 <button class="mobile-toggle" onclick="toggleSidebar()">&#9776;</button>
                 <span class="page-title">@yield('page-title', __('app.dashboard'))</span>
-                @if(Auth::user()->selectedBrand)
-                    <span class="brand-info">Brand: {{ Auth::user()->selectedBrand->name }}</span>
-                @endif
             </div>
             <div class="header-user-section">
-                <!-- Brand Selector (only show if user has access to multiple brands) -->
-                @php
-                    $accessibleBrands = Auth::user()->getAccessibleBrands();
-                @endphp
-                @if($accessibleBrands->count() > 1)
-                <div class="brand-switcher">
-                    <select id="quick-brand-switcher" onchange="changeBrand(this.value)">
-                        @foreach($accessibleBrands as $brand)
-                            <option value="{{ $brand->id }}" {{ (Auth::user()->selected_brand_id ?: session('selected_brand_id')) == $brand->id ? 'selected' : '' }}>
-                                🏷️ {{ $brand->name }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-                @endif
-
                 <!-- Language Switcher -->
                 <div class="language-switcher">
                     <select id="quick-language-switcher" onchange="changeLanguage(this.value)">
@@ -1569,24 +1493,20 @@
                                 @if(Auth::user()->isMasterAdmin())
                                     Master Administrator
                                 @else
-                                    <div>{{ ucfirst(Auth::user()->role) }} - {{ Auth::user()->company->name ?? 'No Company' }}</div>
-                                    @if(Auth::user()->selectedBrand)
-                                        <div style="font-size: 11px; opacity: 0.8; margin-top: 2px;">Brand: {{ Auth::user()->selectedBrand->name }}</div>
-                                    @endif
+                                    {{ ucfirst(Auth::user()->role) }} - {{ Auth::user()->company->name ?? 'No Company' }}
                                 @endif
                             </div>
                         </div>
 
                         <div class="dropdown-menu-items">
-                        <a href="{{ route('admin.company-info.index') }}" class="dropdown-item">
-                                <i></i> Company Info 
+                            @if(Auth::user()->isAdmin())
+                            <a href="{{ route('admin.company-info.index') }}" class="dropdown-item">
+                                <i>🏢</i> Company Info
                             </a>
-                            <a href="#" class="dropdown-item">
+                            @endif
+<a href="{{ route('admin.admin.profile-settings.index') }}" class="dropdown-item">
                                 <i>👤</i> Profile Settings
-                            </a>
-                            <a href="#" class="dropdown-item">
-                                <i>⚙️</i> Account Settings
-                            </a>
+                            </a>  
                             <a href="#" class="dropdown-item">
                                 <i>🔔</i> Notifications
                             </a>
@@ -1694,36 +1614,6 @@
             })
             .catch(error => {
                 console.error('Error changing language:', error);
-            });
-        }
-
-        // Brand switching function
-        function changeBrand(brandId) {
-            // Send AJAX request to update selected brand
-            fetch('/admin/brand/select', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({
-                    brand_id: brandId
-                })
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    // Reload the page to apply the new brand selection
-                    window.location.reload();
-                } else {
-                    console.error('Failed to change brand:', data.message);
-                    alert('Failed to change brand: ' + data.message);
-                }
-            })
-            .catch(error => {
-                console.error('Error changing brand:', error);
-                alert('Error changing brand. Please try again.');
             });
         }
 
@@ -1868,14 +1758,9 @@
                     });
                 };
             }
-            // Dismiss modal buttons (support both Bootstrap 4 and 5)
-            $(document).on('click','[data-dismiss="modal"], [data-bs-dismiss="modal"]', function(){
+            // Dismiss modal buttons
+            $(document).on('click','[data-dismiss="modal"]', function(){
                 $(this).closest('.modal').modal('hide');
-            });
-            // Modal toggle handler (support both Bootstrap 4 and 5)
-            $(document).on('click', '[data-toggle="modal"], [data-bs-toggle="modal"]', function(){
-                var target = $(this).data('target') || $(this).data('bs-target');
-                $(target).modal('show');
             });
             // Simple collapse toggle handler (data-toggle="collapse" data-target="#id")
             $(document).on('click','[data-toggle="collapse"]', function(){

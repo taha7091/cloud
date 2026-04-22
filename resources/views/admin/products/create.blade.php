@@ -263,27 +263,65 @@
                                 </div>
 
                                 <div class="form-group">
-                                    <label class="form-label" for="price">
-                                        Selling Price <span class="required-indicator">*</span>
-                                    </label>
-                                    <div class="input-group">
-                                        <div class="input-group-prepend">
-                                            <span class="input-group-text">$</span>
-                                        </div>
-                                        <input type="number" name="price" id="price" class="form-control @error('price') is-invalid @enderror"
-                                               value="{{ old('price') }}" step="0.01" min="0" required placeholder="0.00">
+                                    @php
+                                        $pricingBranch = $pricingContext['branch'] ?? null;
+                                        $baseCurrency = $pricingContext['base_currency'] ?? null;
+                                        $secondaryCurrency = $pricingContext['secondary_currency'] ?? null;
+                                        $secondaryRate = $pricingContext['secondary_rate'] ?? null;
+                                        $baseCurrencyPrefix = $baseCurrency->symbol ?? $baseCurrency->code ?? '$';
+                                        $secondaryCurrencyPrefix = $secondaryCurrency->symbol ?? $secondaryCurrency->code ?? '-';
+                                    @endphp
+                                    <label class="form-label">Pricing Context</label>
+                                    <div class="form-help">
+                                        Branch: <strong>{{ $pricingBranch->name ?? 'No branch context found' }}</strong><br>
+                                        Main currency: <strong>{{ $baseCurrency ? $baseCurrency->code . ' - ' . $baseCurrency->name : 'Not configured' }}</strong><br>
+                                        Secondary currency: <strong>{{ $secondaryCurrency ? $secondaryCurrency->code . ' - ' . $secondaryCurrency->name : 'Not configured' }}</strong>
+                                        @if($secondaryRate)
+                                            <br>Rate: <strong>{{ number_format((float) $secondaryRate, 6) }}</strong>
+                                        @endif
                                     </div>
-                                    @error('price')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
                                     <div class="form-help">💰 Customer-facing selling price</div>
+                                </div>
+
+                                <div class="form-group-row">
+                                    @foreach([1, 2, 3, 4] as $mode)
+                                        <div class="form-group">
+                                            <label class="form-label" for="price_{{ $mode }}">Price Mode {{ $mode }} @if($mode === 1)<span class="required-indicator">*</span>@endif</label>
+                                            <div class="input-group">
+                                                <div class="input-group-prepend">
+                                                    <span class="input-group-text">{{ $baseCurrencyPrefix }}</span>
+                                                </div>
+                                                <input type="number" name="price_{{ $mode }}" id="price_{{ $mode }}" class="form-control base-price-input @error('price_' . $mode) is-invalid @enderror"
+                                                       value="{{ old('price_' . $mode, $mode === 1 ? old('price') : null) }}" step="0.01" min="0" @if($mode === 1) required @endif placeholder="0.00">
+                                            </div>
+                                            @error('price_' . $mode)
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                    @endforeach
+                                </div>
+
+                                <div class="form-group-row">
+                                    @foreach([1, 2, 3, 4] as $mode)
+                                        <div class="form-group">
+                                            <label class="form-label" for="sp{{ $mode }}">SP{{ $mode }}</label>
+                                            <div class="input-group">
+                                                <div class="input-group-prepend">
+                                                    <span class="input-group-text">{{ $secondaryCurrencyPrefix }}</span>
+                                                </div>
+                                                <input type="number" id="sp{{ $mode }}" class="form-control secondary-price-input"
+                                                       value="" step="0.01" min="0" readonly
+                                                       placeholder="{{ $secondaryCurrency ? 'Auto-calculated' : 'No secondary currency' }}">
+                                            </div>
+                                        </div>
+                                    @endforeach
                                 </div>
 
                                 <div class="form-group">
                                     <label class="form-label" for="cost_price">Cost Price</label>
                                     <div class="input-group">
                                         <div class="input-group-prepend">
-                                            <span class="input-group-text">$</span>
+                                            <span class="input-group-text">{{ $baseCurrencyPrefix }}</span>
                                         </div>
                                         <input type="number" name="cost_price" id="cost_price" class="form-control @error('cost_price') is-invalid @enderror"
                                                value="{{ old('cost_price') }}" step="0.01" min="0" placeholder="0.00">
@@ -406,6 +444,8 @@
 @section('scripts')
 <script>
 $(document).ready(function() {
+    const secondaryRate = {{ json_encode((float) ($pricingContext['secondary_rate'] ?? 0)) }};
+
     // Auto-generate SKU based on product name
     $('#name').on('blur', function() {
         if (!$('#sku').val()) {
@@ -430,9 +470,27 @@ $(document).ready(function() {
         }, 300);
     });
 
+    function recalculateSecondaryPrices() {
+        $('.base-price-input').each(function() {
+            const mode = this.id.replace('price_', '');
+            const baseValue = parseFloat($(this).val());
+            const target = $('#sp' + mode);
+
+            if (!target.length) {
+                return;
+            }
+
+            if (secondaryRate > 0 && !Number.isNaN(baseValue)) {
+                target.val((baseValue * secondaryRate).toFixed(2));
+            } else {
+                target.val('');
+            }
+        });
+    }
+
     // Calculate and display profit margin
-    $('#price, #cost_price').on('input', function() {
-        var price = parseFloat($('#price').val()) || 0;
+    $('.base-price-input, #cost_price').on('input', function() {
+        var price = parseFloat($('#price_1').val()) || 0;
         var cost = parseFloat($('#cost_price').val()) || 0;
         
         if (cost > 0 && price > 0) {
@@ -451,6 +509,8 @@ $(document).ready(function() {
         } else {
             $('#profitMarginDisplay').hide();
         }
+
+        recalculateSecondaryPrices();
     });
 
     // File upload preview
@@ -517,7 +577,7 @@ $(document).ready(function() {
     });
 
     // Price validation
-    $('#price, #cost_price').on('input', function() {
+    $('.base-price-input, #cost_price').on('input', function() {
         const value = parseFloat($(this).val());
         if (value < 0) {
             $(this).val(0);
@@ -531,6 +591,8 @@ $(document).ready(function() {
             $(this).val(0);
         }
     });
+
+    recalculateSecondaryPrices();
 });
 </script>
 @endsection

@@ -1,4 +1,4 @@
-@extends('layouts.admin')
+﻿@extends('layouts.admin')
 @section('title','Inventory Items')
 
 @section('styles')
@@ -92,11 +92,15 @@
 <div class="header-actions">
     <h2>Inventory Items</h2>
     <a href="{{ route('admin.inventory-items.create') }}" class="btn btn-primary">
-        <i style="margin-right:8px;">＋</i> New Item
+        <i style="margin-right:8px;">ï¼‹</i> New Item
     </a>
+    @include('components.import-action-panel', ['entityKey' => 'inventory-items', 'entityLabel' => 'Inventory Items'])
 </div>
 
 <div class="table-container">
+    @php
+        $currencySymbol = $pricingContext['base_currency']->symbol ?? '$';
+    @endphp
     <form method="GET" class="filter-row">
         <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search name/code/barcode">
         <button class="btn btn-secondary">Filter</button>
@@ -110,6 +114,7 @@
                 <th>Supplier</th>
                 <th>Location</th>
                 <th>Stock</th>
+                <th>Cost</th>
                 <th>Actions</th>
             </tr>
         </thead>
@@ -121,6 +126,7 @@
                     <td>{{ $item->supplier->name ?? '-' }}</td>
                     <td>{{ $item->location->name ?? '-' }}</td>
                     <td>{{ $item->current_stock }} {{ $item->stockUnit->symbol ?? '' }}</td>
+                    <td>{{ $currencySymbol }}{{ number_format((float) ($item->cost_price ?? 0), 4) }}</td>
                     <td>
                         <a href="{{ route('admin.inventory-items.edit',$item) }}" class="btn btn-sm btn-primary">Edit</a>
                         <a href="{{ route('admin.inventory-items.history',$item) }}" class="btn btn-sm btn-secondary">History</a>
@@ -134,7 +140,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="6" style="text-align:center; color:#718096;">No inventory items found.</td>
+                    <td colspan="7" style="text-align:center; color:#718096;">No inventory items found.</td>
                 </tr>
             @endforelse
         </tbody>
@@ -142,3 +148,4 @@
     {{ $items->links() }}
 </div>
 @endsection
+

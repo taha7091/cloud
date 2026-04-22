@@ -246,29 +246,34 @@ textarea.form-control {
                             <div class="col-md-6">
                                 <h5 class="mb-3">Pricing & Stock</h5>
                                 
-                                <div class="row">
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label for="price">Default Price <span class="text-danger">*</span></label>
-                                            <div class="input-group">
-                                                <div class="input-group-prepend">
-                                                    <span class="input-group-text">$</span>
-                                                </div>
-                                                <input type="number" name="price" id="price" class="form-control @error('price') is-invalid @enderror"
-                                                       value="{{ old('price', $product->price) }}" step="0.01" min="0" required>
-                                            </div>
-                                            @error('price')
-                                                <div class="invalid-feedback">{{ $message }}</div>
-                                            @enderror
-                                        </div>
-                                    </div>
+                                @php
+                                    $pricingBranch = $pricingContext['branch'] ?? null;
+                                    $baseCurrency = $pricingContext['base_currency'] ?? null;
+                                    $secondaryCurrency = $pricingContext['secondary_currency'] ?? null;
+                                    $secondaryRate = $pricingContext['secondary_rate'] ?? null;
+                                    $baseCurrencyPrefix = $baseCurrency->symbol ?? $baseCurrency->code ?? '$';
+                                    $secondaryCurrencyPrefix = $secondaryCurrency->symbol ?? $secondaryCurrency->code ?? '-';
+                                @endphp
 
+                                <div class="form-group">
+                                    <label>Pricing Context</label>
+                                    <div class="form-help">
+                                        Branch: <strong>{{ $pricingBranch->name ?? 'No branch context found' }}</strong><br>
+                                        Main currency: <strong>{{ $baseCurrency ? $baseCurrency->code . ' - ' . $baseCurrency->name : 'Not configured' }}</strong><br>
+                                        Secondary currency: <strong>{{ $secondaryCurrency ? $secondaryCurrency->code . ' - ' . $secondaryCurrency->name : 'Not configured' }}</strong>
+                                        @if($secondaryRate)
+                                            <br>Rate: <strong>{{ number_format((float) $secondaryRate, 6) }}</strong>
+                                        @endif
+                                    </div>
+                                </div>
+
+                                <div class="row">
                                     <div class="col-md-6">
                                         <div class="form-group">
                                             <label for="cost_price">Cost Price</label>
                                             <div class="input-group">
                                                 <div class="input-group-prepend">
-                                                    <span class="input-group-text">$</span>
+                                                    <span class="input-group-text">{{ $baseCurrencyPrefix }}</span>
                                                 </div>
                                                 <input type="number" name="cost_price" id="cost_price" class="form-control"
                                                        value="{{ number_format($product->cost_price, 2) }}" step="0.01" min="0" readonly>
@@ -281,17 +286,16 @@ textarea.form-control {
                                     </div>
                                 </div>
 
-                                <!-- Price Modes for Different Departments -->
-                                <h6 class="mb-2 mt-3">Department Price Modes</h6>
-                                <small class="text-muted mb-2 d-block">Set different prices for different departments (e.g., Dine-in, Takeaway, Delivery)</small>
+                                <h6 class="mb-2 mt-3">Main Currency Price Modes</h6>
+                                <small class="text-muted mb-2 d-block">Modes 1 to 4 are saved in the branch main currency.</small>
                                 <div class="row">
                                     <div class="col-md-3">
                                         <div class="form-group">
                                             <label for="price_1">Price Mode 1</label>
                                             <div class="input-group">
-                                                <div class="input-group-prepend"><span class="input-group-text">$</span></div>
-                                                <input type="number" name="price_1" id="price_1" class="form-control"
-                                                       value="{{ old('price_1', $product->price_1 ?? $product->price) }}" step="0.01" min="0">
+                                                <div class="input-group-prepend"><span class="input-group-text">{{ $baseCurrencyPrefix }}</span></div>
+                                                <input type="number" name="price_1" id="price_1" class="form-control base-price-input"
+                                                       value="{{ old('price_1', $product->price_1 ?? $product->price) }}" step="0.01" min="0" required>
                                             </div>
                                         </div>
                                     </div>
@@ -299,8 +303,8 @@ textarea.form-control {
                                         <div class="form-group">
                                             <label for="price_2">Price Mode 2</label>
                                             <div class="input-group">
-                                                <div class="input-group-prepend"><span class="input-group-text">$</span></div>
-                                                <input type="number" name="price_2" id="price_2" class="form-control"
+                                                <div class="input-group-prepend"><span class="input-group-text">{{ $baseCurrencyPrefix }}</span></div>
+                                                <input type="number" name="price_2" id="price_2" class="form-control base-price-input"
                                                        value="{{ old('price_2', $product->price_2) }}" step="0.01" min="0">
                                             </div>
                                         </div>
@@ -309,8 +313,8 @@ textarea.form-control {
                                         <div class="form-group">
                                             <label for="price_3">Price Mode 3</label>
                                             <div class="input-group">
-                                                <div class="input-group-prepend"><span class="input-group-text">$</span></div>
-                                                <input type="number" name="price_3" id="price_3" class="form-control"
+                                                <div class="input-group-prepend"><span class="input-group-text">{{ $baseCurrencyPrefix }}</span></div>
+                                                <input type="number" name="price_3" id="price_3" class="form-control base-price-input"
                                                        value="{{ old('price_3', $product->price_3) }}" step="0.01" min="0">
                                             </div>
                                         </div>
@@ -319,12 +323,30 @@ textarea.form-control {
                                         <div class="form-group">
                                             <label for="price_4">Price Mode 4</label>
                                             <div class="input-group">
-                                                <div class="input-group-prepend"><span class="input-group-text">$</span></div>
-                                                <input type="number" name="price_4" id="price_4" class="form-control"
+                                                <div class="input-group-prepend"><span class="input-group-text">{{ $baseCurrencyPrefix }}</span></div>
+                                                <input type="number" name="price_4" id="price_4" class="form-control base-price-input"
                                                        value="{{ old('price_4', $product->price_4) }}" step="0.01" min="0">
                                             </div>
                                         </div>
                                     </div>
+                                </div>
+
+                                <h6 class="mb-2 mt-3">Secondary Currency Prices</h6>
+                                <small class="text-muted mb-2 d-block">SP1 to SP4 are calculated automatically from the active conversion rate.</small>
+                                <div class="row">
+                                    @foreach([1, 2, 3, 4] as $mode)
+                                        <div class="col-md-3">
+                                            <div class="form-group">
+                                                <label for="sp{{ $mode }}">SP{{ $mode }}</label>
+                                                <div class="input-group">
+                                                    <div class="input-group-prepend"><span class="input-group-text">{{ $secondaryCurrencyPrefix }}</span></div>
+                                                    <input type="number" id="sp{{ $mode }}" class="form-control secondary-price-input"
+                                                           value="{{ old('sp' . $mode, $product->{'sp' . $mode}) }}" step="0.01" min="0" readonly
+                                                           placeholder="{{ $secondaryCurrency ? 'Auto-calculated' : 'No secondary currency' }}">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    @endforeach
                                 </div>
 
                                 {{-- Removed stock_quantity input as per requirement --}}
@@ -425,4 +447,37 @@ textarea.form-control {
         </div>
     </div>
 </div>
+@endsection
+
+@section('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const secondaryRate = {{ json_encode((float) ($pricingContext['secondary_rate'] ?? 0)) }};
+    const baseInputs = document.querySelectorAll('.base-price-input');
+
+    function recalculateSecondaryPrices() {
+        baseInputs.forEach((input) => {
+            const mode = input.id.replace('price_', '');
+            const target = document.getElementById('sp' + mode);
+            const value = parseFloat(input.value);
+
+            if (!target) {
+                return;
+            }
+
+            if (secondaryRate > 0 && !Number.isNaN(value)) {
+                target.value = (value * secondaryRate).toFixed(2);
+            } else {
+                target.value = '';
+            }
+        });
+    }
+
+    baseInputs.forEach((input) => {
+        input.addEventListener('input', recalculateSecondaryPrices);
+    });
+
+    recalculateSecondaryPrices();
+});
+</script>
 @endsection

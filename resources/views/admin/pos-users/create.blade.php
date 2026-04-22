@@ -165,6 +165,18 @@
 
         <div class="form-row">
             <div class="form-group">
+                <label for="phone">Phone / WhatsApp Number</label>
+                <input type="text" id="phone" name="phone" value="{{ old('phone') }}"
+                       placeholder="+961xxxxxxxx">
+                <div class="help-text">Optional. Used for WhatsApp password reset codes.</div>
+                @error('phone')
+                    <div class="text-danger">{{ $message }}</div>
+                @enderror
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
                 <label for="password">Password <span class="required">*</span></label>
                 <input type="password" id="password" name="password" required
                        placeholder="Enter password" minlength="6">

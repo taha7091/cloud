@@ -136,6 +136,12 @@
         color: #667eea;
         margin-bottom: 0.5rem;
     }
+    .stat-secondary {
+        margin-left: 6px;
+        font-size: 1rem;
+        color: var(--text-secondary);
+        font-weight: 600;
+    }
 
     .stat-label {
         color: var(--text-secondary);
@@ -364,9 +370,20 @@
                     </div>
 
                     <!-- Report Stats -->
+                    @php
+                        $rc = $reportCurrency ?? [];
+                        $baseSymbol = $rc['base']->symbol ?? $rc['base']->code ?? '$';
+                        $secondarySymbol = $rc['secondary']->symbol ?? $rc['secondary']->code ?? null;
+                        $secondaryRate = $rc['rate'] ?? null;
+                    @endphp
                     <div class="report-stats">
                         <div class="stat-card">
-                            <div class="stat-value">${{ number_format($totalRevenue, 2) }}</div>
+                            <div class="stat-value">
+                                {{ $baseSymbol }}{{ number_format($totalRevenue, 2) }}
+                                @if($secondarySymbol && $secondaryRate)
+                                    <span class="stat-secondary">({{ $secondarySymbol }}{{ number_format($totalRevenue * $secondaryRate, 2) }})</span>
+                                @endif
+                            </div>
                             <div class="stat-label">Total Revenue</div>
                         </div>
                         <div class="stat-card">
@@ -378,7 +395,7 @@
                             <div class="stat-label">Unique Products</div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-value">${{ number_format($avgOrderValue, 2) }}</div>
+                            <div class="stat-value">{{ $baseSymbol }}{{ number_format($avgOrderValue, 2) }}</div>
                             <div class="stat-label">Avg. Order Value</div>
                         </div>
                         <div class="stat-card">
@@ -419,11 +436,11 @@
                                             <td>{{ $item->sku }}</td>
                                             <td>{{ $item->category_name ?? 'No Category' }}</td>
                                             <td><span class="quantity-badge">{{ $item->total_quantity }}</span></td>
-                                            <td><span class="revenue-amount">${{ number_format($item->total_revenue, 2) }}</span></td>
-                                            <td>${{ number_format($item->avg_price, 2) }}</td>
+                                            <td><span class="revenue-amount">{{ $baseSymbol }}{{ number_format(($item->total_revenue ?? 0) * ($currencyRate ?? 1), 2) }}</span></td>
+                                            <td>{{ $baseSymbol }}{{ number_format(($item->avg_price ?? 0) * ($currencyRate ?? 1), 2) }}</td>
                                             <td>
                                                 <span class="revenue-amount">
-                                                    ${{ number_format($item->profit, 2) }}
+                                                    {{ $baseSymbol }}{{ number_format(($item->profit ?? 0) * ($currencyRate ?? 1), 2) }}
                                                 </span>
                                             </td>
                                         </tr>
@@ -495,10 +512,11 @@ $(document).ready(function() {
     });
 
     // Animate stats on page load
+    const currencySymbol = @json($baseSymbol);
     $('.stat-value').each(function() {
         const $this = $(this);
         const text = $this.text();
-        const isPrice = text.includes('$');
+        const isPrice = currencySymbol && text.includes(currencySymbol);
         const countTo = parseInt(text.replace(/[^0-9]/g, ''));
         
         if (countTo > 0) {
@@ -509,7 +527,7 @@ $(document).ready(function() {
                 easing: 'swing',
                 step: function() {
                     if (isPrice) {
-                        $this.text('$' + Math.floor(this.countNum).toLocaleString());
+                        $this.text(currencySymbol + Math.floor(this.countNum).toLocaleString());
                     } else {
                         $this.text(Math.floor(this.countNum).toLocaleString());
                     }

@@ -11,6 +11,7 @@ class Department extends Model
 
     protected $fillable = [
         'company_id',
+        'brand_id',
         'name',
         'description',
         'price_mode',

@@ -46,7 +46,9 @@ class GroupController extends Controller
             'name' => 'required|string|max:255',
             'division_id' => 'required|exists:divisions,id',
             'description' => 'nullable|string',
-            'is_active' => 'boolean'
+            'is_active' => 'boolean',
+            'taxable' => 'boolean',
+            'tax_rate' => 'nullable|numeric|min:0|max:100'
         ]);
 
         $user = Auth::user();
@@ -63,6 +65,8 @@ class GroupController extends Controller
         }
 
         $validated['is_active'] = $validated['is_active'] ?? true;
+        $validated['taxable'] = $validated['taxable'] ?? false;
+        $validated['tax_rate'] = $validated['tax_rate'] ?? 0;
         $group = Group::create($validated);
 
         return response()->json([
@@ -102,7 +106,9 @@ class GroupController extends Controller
             'name' => 'sometimes|required|string|max:255',
             'division_id' => 'sometimes|required|exists:divisions,id',
             'description' => 'nullable|string',
-            'is_active' => 'boolean'
+            'is_active' => 'boolean',
+            'taxable' => 'boolean',
+            'tax_rate' => 'nullable|numeric|min:0|max:100'
         ]);
 
         $user = Auth::user();

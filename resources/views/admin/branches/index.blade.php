@@ -190,32 +190,61 @@
         white-space: nowrap;
     }
 
-    .action-btn {
-        padding: 6px 12px;
-        border-radius: 6px;
-        font-size: 12px;
-        font-weight: 600;
-        text-decoration: none;
-        margin-right: 5px;
+    .action-menu {
+        position: relative;
         display: inline-block;
     }
 
-    .btn-edit {
-        background-color: #ffc107;
-        color: #212529;
+    .action-toggle {
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        border: none;
+        color: #fff;
+        background: #243b53;
+        cursor: pointer;
     }
 
-    .btn-edit:hover {
-        background-color: #e0a800;
+    .action-dropdown {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 180px;
+        background: #fff;
+        border: 1px solid #d9e2ec;
+        border-radius: 10px;
+        box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
+        padding: 8px;
+        display: none;
+        z-index: 40;
     }
 
-    .btn-delete {
-        background-color: #dc3545;
-        color: white;
+    .action-dropdown.is-open {
+        display: block;
     }
 
-    .btn-delete:hover {
-        background-color: #c82333;
+    .action-item {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #1f2937;
+        text-decoration: none;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .action-item:hover {
+        background: #f4f7fb;
+    }
+
+    .action-item.danger {
+        color: #c0392b;
     }
 
     .empty-state {
@@ -406,13 +435,18 @@
                         </td>
                         <td>{{ $branch->created_at->format('M d, Y') }}</td>
                         <td class="actions-column">
-                            <a href="{{ route('admin.branches.show', $branch) }}" class="action-btn btn-edit">View</a>
-                            <a href="{{ route('admin.branches.edit', $branch) }}" class="action-btn btn-edit">Edit</a>
-                            <form method="POST" action="{{ route('admin.branches.destroy', $branch) }}" style="display: inline;" onsubmit="return confirm('Are you sure you want to delete this branch? This action cannot be undone.')">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" class="action-btn btn-delete">Delete</button>
-                            </form>
+                            <div class="action-menu">
+                                <button type="button" class="action-toggle" data-action-toggle>Actions</button>
+                                <div class="action-dropdown" data-action-dropdown>
+                                    <a href="{{ route('admin.branches.show', $branch) }}" class="action-item">View</a>
+                                    <a href="{{ route('admin.branches.edit', $branch) }}" class="action-item">Edit</a>
+                                    <form method="POST" action="{{ route('admin.branches.destroy', $branch) }}" onsubmit="return confirm('Are you sure you want to delete this branch? This action cannot be undone.')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="action-item danger">Delete</button>
+                                    </form>
+                                </div>
+                            </div>
                         </td>
                     </tr>
                 @endforeach
@@ -437,6 +471,24 @@
 @endif
 
 <script>
+document.addEventListener('click', function (event) {
+    const toggle = event.target.closest('[data-action-toggle]');
+    const openMenus = document.querySelectorAll('[data-action-dropdown].is-open');
+
+    openMenus.forEach(function (menu) {
+        if (!toggle || !menu.parentElement.contains(toggle)) {
+            menu.classList.remove('is-open');
+        }
+    });
+
+    if (toggle) {
+        const dropdown = toggle.parentElement.querySelector('[data-action-dropdown]');
+        if (dropdown) {
+            dropdown.classList.toggle('is-open');
+        }
+    }
+});
+
 document.addEventListener('DOMContentLoaded', function() {
     const companySelect = document.getElementById('company-select');
     const brandSelect = document.getElementById('brand-select');

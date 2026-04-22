@@ -140,7 +140,7 @@ class PosDevice extends Model
         }
 
         // Use database transaction to prevent race conditions
-        return DB::transaction(function () use ($deviceFingerprint, $hardwareInfo, $ipAddress, $appVersion, $company) {
+        return DB::transaction(function () use ($deviceFingerprint, $hardwareInfo, $ipAddress, $appVersion, $company, $branch) {
             
             // Lock and check for existing device with same fingerprint
             $existingDevice = static::where('device_fingerprint', $deviceFingerprint)
@@ -161,6 +161,18 @@ class PosDevice extends Model
                 }
             }
 
+            $branchActiveCount = static::where('branch_id', $branch->id)
+                ->where('is_activated', true)
+                ->lockForUpdate()
+                ->count();
+
+            if ($branchActiveCount >= $branch->device_limit) {
+                throw new \Exception(
+                    'Branch device limit exceeded. Branch "' . $branch->name . '" is already using ' .
+                    $branchActiveCount . '/' . $branch->device_limit . ' devices.'
+                );
+            }
+
             // Activate the device
             $this->update([
                 'is_activated' => true,
@@ -177,7 +189,7 @@ class PosDevice extends Model
                 'status' => 'active'
             ]);
 
-            // Update company's active device count
+            // Update company's active device count for compatibility with existing dashboards.
             $company->increment('active_devices');
 
             // Log the activation
@@ -219,7 +231,7 @@ class PosDevice extends Model
                 ])
             ]);
 
-            // Update company's active device count
+            // Update company's active device count for compatibility with existing dashboards.
             if ($company && $company->active_devices > 0) {
                 $company->decrement('active_devices');
             }
@@ -285,7 +297,7 @@ class PosDevice extends Model
             return false;
         }
 
-        return true;
+        return $branch->canActivateMoreDevices();
     }
 
     /**
@@ -497,8 +509,14 @@ class PosDevice extends Model
 
         return DB::transaction(function () use ($adminUserId, $reason) {
             $oldMacAddress = $this->mac_address;
+            $oldFingerprint = $this->device_fingerprint;
             
             $this->update([
+                'is_activated' => false,
+                'status' => 'inactive',
+                'activated_at' => null,
+                'device_fingerprint' => null,
+                'last_seen' => null,
                 'mac_address' => null,
                 'mac_address_reset_at' => now(),
                 'mac_address_reset_by' => $adminUserId,
@@ -507,16 +525,22 @@ class PosDevice extends Model
                         'at' => now()->toISOString(),
                         'by' => $adminUserId,
                         'reason' => $reason,
-                        'previous_mac_address' => $oldMacAddress
+                        'previous_mac_address' => $oldMacAddress,
+                        'previous_fingerprint' => $oldFingerprint
                     ]
                 ])
             ]);
+
+            if ($this->company && $this->company->active_devices > 0) {
+                $this->company->decrement('active_devices');
+            }
 
             // Log the reset
             \Log::info('MAC address reset', [
                 'device_id' => $this->id,
                 'device_name' => $this->device_name,
                 'old_mac_address' => $oldMacAddress,
+                'old_device_fingerprint' => $oldFingerprint,
                 'admin_user_id' => $adminUserId,
                 'reason' => $reason
             ]);

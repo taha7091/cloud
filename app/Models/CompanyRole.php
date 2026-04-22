@@ -82,6 +82,8 @@ class CompanyRole extends Model
             'can_manage_categories' => false,
             'can_manage_pos_layouts' => false,
             'can_manage_screen_setup' => false,
+            'can_manage_customer_calls' => false,
+            'can_view_customer_call_dashboard' => false,
         ];
     }
 }

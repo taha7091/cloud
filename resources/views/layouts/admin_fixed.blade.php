@@ -769,6 +769,9 @@
                     <a href="{{ route('admin.groups.index') }}" class="menu-item {{ request()->routeIs('admin.groups.*') ? 'active' : '' }}">
                         <i>📊</i> <span>Groups</span>
                     </a>
+                    <a href="{{ route('admin.payment-types.index') }}" class="menu-item {{ request()->routeIs('admin.payment-types.*') ? 'active' : '' }}">
+                        <i>P</i> <span>Payment Types</span>
+                    </a>
                     <a href="{{ route('admin.products.index') }}" class="menu-item {{ request()->routeIs('admin.products.*') ? 'active' : '' }}">
                         <i>📦</i> <span>Products</span>
                     </a>

@@ -526,6 +526,10 @@
 @endsection
 
 @section('content')
+@php
+    $rc = $reportCurrency ?? [];
+    $baseSymbol = $baseSymbol ?? ($rc['base']->symbol ?? $rc['base']->code ?? '$');
+@endphp
 <div class="report-container">
     <div class="container-fluid">
         <div class="row justify-content-center">
@@ -588,7 +592,7 @@
                     <!-- Report Stats -->
                     <div class="report-stats">
                         <div class="stat-card">
-                            <div class="stat-value">$89,450</div>
+                            <div class="stat-value">{{ $baseSymbol }}89,450</div>
                             <div class="stat-label">Total Revenue</div>
                         </div>
                         <div class="stat-card">
@@ -600,7 +604,7 @@
                             <div class="stat-label">Items Sold</div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-value">$31.42</div>
+                            <div class="stat-value">{{ $baseSymbol }}31.42</div>
                             <div class="stat-label">Avg. Item Price</div>
                         </div>
                     </div>
@@ -619,7 +623,7 @@
                             
                             <div class="category-metrics">
                                 <div class="metric">
-                                    <div class="metric-value">$45,230</div>
+                                    <div class="metric-value">{{ $baseSymbol }}45,230</div>
                                     <div class="metric-label">Revenue</div>
                                 </div>
                                 <div class="metric">
@@ -670,7 +674,7 @@
                             
                             <div class="category-metrics">
                                 <div class="metric">
-                                    <div class="metric-value">$28,940</div>
+                                    <div class="metric-value">{{ $baseSymbol }}28,940</div>
                                     <div class="metric-label">Revenue</div>
                                 </div>
                                 <div class="metric">
@@ -721,7 +725,7 @@
                             
                             <div class="category-metrics">
                                 <div class="metric">
-                                    <div class="metric-value">$12,680</div>
+                                    <div class="metric-value">{{ $baseSymbol }}12,680</div>
                                     <div class="metric-label">Revenue</div>
                                 </div>
                                 <div class="metric">
@@ -772,7 +776,7 @@
                             
                             <div class="category-metrics">
                                 <div class="metric">
-                                    <div class="metric-value">$2,600</div>
+                                    <div class="metric-value">{{ $baseSymbol }}2,600</div>
                                     <div class="metric-label">Revenue</div>
                                 </div>
                                 <div class="metric">
@@ -857,6 +861,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 $(document).ready(function() {
+    const currencySymbol = @json($baseSymbol);
     // Initialize Revenue Distribution Chart (Pie Chart)
     const revenueCtx = document.getElementById('revenueChart').getContext('2d');
     const revenueChart = new Chart(revenueCtx, {
@@ -896,7 +901,7 @@ $(document).ready(function() {
                             const value = context.parsed;
                             const total = context.dataset.data.reduce((a, b) => a + b, 0);
                             const percentage = ((value / total) * 100).toFixed(1);
-                            return context.label + ': $' + value.toLocaleString() + ' (' + percentage + '%)';
+                            return context.label + ': ' + currencySymbol + value.toLocaleString() + ' (' + percentage + '%)';
                         }
                     }
                 }
@@ -956,7 +961,7 @@ $(document).ready(function() {
                     beginAtZero: true,
                     ticks: {
                         callback: function(value) {
-                            return '$' + value.toLocaleString();
+                            return currencySymbol + value.toLocaleString();
                         }
                     }
                 }
@@ -976,7 +981,7 @@ $(document).ready(function() {
     $('.stat-value, .metric-value').each(function() {
         const $this = $(this);
         const text = $this.text();
-        const isPrice = text.includes('$');
+        const isPrice = currencySymbol && text.includes(currencySymbol);
         const isPercentage = text.includes('%');
         const isNegative = text.includes('-');
         const countTo = parseInt(text.replace(/[^0-9]/g, ''));
@@ -990,7 +995,7 @@ $(document).ready(function() {
                 let displayValue = Math.floor(this.countNum).toLocaleString();
                 
                 if (isPrice) {
-                    displayValue = '$' + displayValue;
+                    displayValue = currencySymbol + displayValue;
                 } else if (isPercentage) {
                     displayValue = (isNegative ? '-' : '+') + displayValue + '%';
                 }

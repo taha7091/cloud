@@ -11,6 +11,16 @@
     @endif
 
     <div class="requests-container">
+        @php
+            $viewer = auth()->user();
+            $isSupportViewer = $viewer
+                && !$viewer->isMasterAdmin()
+                && (
+                    $viewer->hasSupportPermission('change_requests')
+                    || (bool) data_get($viewer->support_permissions, 'change_requests', false)
+                );
+        @endphp
+
         @foreach ($changeRequests as $request)
             <div class="request-card">
                 <div class="request-header">
@@ -18,14 +28,43 @@
                     <span class="status status-{{ $request->status }}">{{ ucfirst($request->status) }}</span>
                 </div>
                 <div class="request-body">
+                    @php
+                        $fieldLabels = [
+                            'name' => 'Customer Name',
+                            'email' => 'Customer Email',
+                            'phone' => 'Customer Phone',
+                            'brand_name' => 'Brand Name',
+                            'branch_name' => 'Branch Name',
+                            'add_brand_default_data' => 'Add Brand Default Data',
+                        ];
+                    @endphp
                     <p><strong>Requester:</strong> {{ $request->requester->name }}</p>
-                    <p><strong>Field:</strong> {{ $request->field_type }}</p>
+                    <p><strong>Field:</strong> {{ $fieldLabels[$request->field_type] ?? $request->field_type }}</p>
                     <p><strong>Current Value:</strong> {{ $request->current_value }}</p>
                     <p><strong>Requested Value:</strong> {{ $request->requested_value }}</p>
+                    @if(str_starts_with($request->field_type, 'data_reset_'))
+                        <p><strong>Reason:</strong> {{ $request->request_reason ?? 'N/A' }}</p>
+                        <p>
+                            <strong>ID Photo:</strong>
+                            @if($request->id_photo_path)
+                                <a href="{{ asset('storage/' . $request->id_photo_path) }}" target="_blank" rel="noopener">View</a>
+                            @else
+                                N/A
+                            @endif
+                        </p>
+                        <p>
+                            <strong>Reset Proof:</strong>
+                            @if($request->reset_proof_path)
+                                <a href="{{ asset('storage/' . $request->reset_proof_path) }}" target="_blank" rel="noopener">View</a>
+                            @else
+                                N/A
+                            @endif
+                        </p>
+                    @endif
                 </div>
                 <div class="request-actions">
                     @if ($request->status === 'pending')
-<form action="{{ route('admin.company-change-requests.approve', $request) }}" method="POST" style="display: inline-block;">
+<form action="{{ $isSupportViewer ? route('admin.customer-support-pages.change-requests.approve', $request) : route('admin.company-change-requests.approve', $request) }}" method="POST" style="display: inline-block;">
                             @csrf
                             <button type="submit" class="btn-approve">Approve</button>
                         </form>
@@ -44,7 +83,7 @@
                             <h5 class="modal-title" id="rejectModalLabel-{{ $request->id }}">Reject Change Request</h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
-                        <form action="{{ route('admin.company-change-requests.reject', $request) }}" method="POST">
+                        <form action="{{ $isSupportViewer ? route('admin.customer-support-pages.change-requests.reject', $request) : route('admin.company-change-requests.reject', $request) }}" method="POST">
                             @csrf
                             <div class="modal-body">
                                 <div class="mb-3">
@@ -157,5 +196,3 @@
 }
 </style>
 @endpush
-
-

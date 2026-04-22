@@ -634,6 +634,10 @@
 @endsection
 
 @section('content')
+@php
+    $rc = $reportCurrency ?? [];
+    $baseSymbol = $baseSymbol ?? ($rc['base']->symbol ?? $rc['base']->code ?? '$');
+@endphp
 <div class="report-container">
     <div class="container-fluid">
         <div class="row justify-content-center">
@@ -655,12 +659,12 @@
                                 <div class="filter-group">
                                     <label class="filter-label">Date Range</label>
                                     <select class="filter-control" name="date_range">
-                                        <option value="today">Today</option>
-                                        <option value="yesterday">Yesterday</option>
-                                        <option value="last_week">Last Week</option>
-                                        <option value="last_month" selected>Last Month</option>
-                                        <option value="this_month">This Month</option>
-                                        <option value="custom">Custom Range</option>
+                                        <option value="today" {{ $dateRange === 'today' ? 'selected' : '' }}>Today</option>
+                                        <option value="yesterday" {{ $dateRange === 'yesterday' ? 'selected' : '' }}>Yesterday</option>
+                                        <option value="last_week" {{ $dateRange === 'last_week' ? 'selected' : '' }}>Last Week</option>
+                                        <option value="last_month" {{ $dateRange === 'last_month' ? 'selected' : '' }}>Last Month</option>
+                                        <option value="this_month" {{ $dateRange === 'this_month' ? 'selected' : '' }}>This Month</option>
+                                        <option value="custom" {{ $dateRange === 'custom' ? 'selected' : '' }}>Custom Range</option>
                                     </select>
                                 </div>
 
@@ -668,29 +672,31 @@
                                     <label class="filter-label">Category</label>
                                     <select class="filter-control" name="category_id">
                                         <option value="">All Categories</option>
-                                        <option value="1">Electronics</option>
-                                        <option value="2">Clothing</option>
-                                        <option value="3">Food & Beverages</option>
+                                        @foreach ($categories as $category)
+                                            <option value="{{ $category->id }}" {{ (string) $categoryId === (string) $category->id ? 'selected' : '' }}>
+                                                {{ $category->name }}
+                                            </option>
+                                        @endforeach
                                     </select>
                                 </div>
 
                                 <div class="filter-group">
                                     <label class="filter-label">Profit Margin</label>
                                     <select class="filter-control" name="margin_filter">
-                                        <option value="">All Margins</option>
-                                        <option value="high">High (>30%)</option>
-                                        <option value="medium">Medium (10-30%)</option>
-                                        <option value="low">Low (<10%)</option>
+                                        <option value="" {{ empty($marginFilter) ? 'selected' : '' }}>All Margins</option>
+                                        <option value="high" {{ $marginFilter === 'high' ? 'selected' : '' }}>High (>30%)</option>
+                                        <option value="medium" {{ $marginFilter === 'medium' ? 'selected' : '' }}>Medium (10-30%)</option>
+                                        <option value="low" {{ $marginFilter === 'low' ? 'selected' : '' }}>Low (<10%)</option>
                                     </select>
                                 </div>
 
                                 <div class="filter-group">
                                     <label class="filter-label">Sort By</label>
                                     <select class="filter-control" name="sort_by">
-                                        <option value="profit_desc">Profit (High to Low)</option>
-                                        <option value="profit_asc">Profit (Low to High)</option>
-                                        <option value="margin_desc">Margin % (High to Low)</option>
-                                        <option value="revenue_desc">Revenue (High to Low)</option>
+                                        <option value="profit_desc" {{ $sortBy === 'profit_desc' ? 'selected' : '' }}>Profit (High to Low)</option>
+                                        <option value="profit_asc" {{ $sortBy === 'profit_asc' ? 'selected' : '' }}>Profit (Low to High)</option>
+                                        <option value="margin_desc" {{ $sortBy === 'margin_desc' ? 'selected' : '' }}>Margin % (High to Low)</option>
+                                        <option value="revenue_desc" {{ $sortBy === 'revenue_desc' ? 'selected' : '' }}>Revenue (High to Low)</option>
                                     </select>
                                 </div>
 
@@ -708,38 +714,38 @@
                     <div class="profit-stats">
                         <div class="stat-card total-profit">
                             <div class="stat-icon">💰</div>
-                            <div class="stat-value">$34,567</div>
+                            <div class="stat-value">{{ $baseSymbol }}{{ number_format($totalProfit, 2) }}</div>
                             <div class="stat-label">Total Profit</div>
                             <div class="stat-change positive">
-                                <i class="fas fa-arrow-up"></i>
-                                +12.5% vs last month
+                                <i class="fas fa-chart-line"></i>
+                                Based on selected date range
                             </div>
                         </div>
                         <div class="stat-card profit-margin">
                             <div class="stat-icon">📊</div>
-                            <div class="stat-value">28.4%</div>
+                            <div class="stat-value">{{ number_format($avgMargin, 1) }}%</div>
                             <div class="stat-label">Average Margin</div>
                             <div class="stat-change positive">
-                                <i class="fas fa-arrow-up"></i>
-                                +2.1% vs last month
+                                <i class="fas fa-percentage"></i>
+                                Revenue-weighted margin
                             </div>
                         </div>
                         <div class="stat-card total-revenue">
                             <div class="stat-icon">💵</div>
-                            <div class="stat-value">$121,890</div>
+                            <div class="stat-value">{{ $baseSymbol }}{{ number_format($totalRevenue, 2) }}</div>
                             <div class="stat-label">Total Revenue</div>
                             <div class="stat-change positive">
-                                <i class="fas fa-arrow-up"></i>
-                                +8.7% vs last month
+                                <i class="fas fa-receipt"></i>
+                                From sold items in range
                             </div>
                         </div>
                         <div class="stat-card total-cost">
                             <div class="stat-icon">📉</div>
-                            <div class="stat-value">$87,323</div>
+                            <div class="stat-value">{{ $baseSymbol }}{{ number_format($totalCost, 2) }}</div>
                             <div class="stat-label">Total Cost</div>
                             <div class="stat-change negative">
-                                <i class="fas fa-arrow-up"></i>
-                                +6.2% vs last month
+                                <i class="fas fa-calculator"></i>
+                                Uses effective product cost
                             </div>
                         </div>
                     </div>
@@ -751,107 +757,48 @@
                             Profit Breakdown by Category
                         </h3>
                         <div class="breakdown-grid">
-                            <div class="breakdown-card high-margin">
-                                <div class="breakdown-header">
-                                    <div class="breakdown-category">Electronics</div>
-                                    <div class="breakdown-percentage">45.2%</div>
-                                </div>
-                                <div class="breakdown-metrics">
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$18,450</div>
-                                        <div class="breakdown-metric-label">Profit</div>
+                            @forelse ($categoryBreakdown->take(3) as $category)
+                                @php
+                                    $marginClass = $category->margin_percentage > 30 ? 'high' : ($category->margin_percentage >= 10 ? 'medium' : 'low');
+                                    $share = $totalProfit > 0 ? ($category->profit / $totalProfit) * 100 : 0;
+                                    $progress = max(0, min(100, round($share)));
+                                @endphp
+                                <div class="breakdown-card {{ $marginClass }}-margin">
+                                    <div class="breakdown-header">
+                                        <div class="breakdown-category">{{ $category->name }}</div>
+                                        <div class="breakdown-percentage">{{ number_format($share, 1) }}%</div>
                                     </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$52,340</div>
-                                        <div class="breakdown-metric-label">Revenue</div>
+                                    <div class="breakdown-metrics">
+                                        <div class="breakdown-metric">
+                                            <div class="breakdown-metric-value">{{ $baseSymbol }}{{ number_format($category->profit, 2) }}</div>
+                                            <div class="breakdown-metric-label">Profit</div>
+                                        </div>
+                                        <div class="breakdown-metric">
+                                            <div class="breakdown-metric-value">{{ $baseSymbol }}{{ number_format($category->revenue, 2) }}</div>
+                                            <div class="breakdown-metric-label">Revenue</div>
+                                        </div>
+                                        <div class="breakdown-metric">
+                                            <div class="breakdown-metric-value">{{ $baseSymbol }}{{ number_format($category->cost, 2) }}</div>
+                                            <div class="breakdown-metric-label">Cost</div>
+                                        </div>
+                                        <div class="breakdown-metric">
+                                            <div class="breakdown-metric-value">{{ number_format($category->margin_percentage, 1) }}%</div>
+                                            <div class="breakdown-metric-label">Margin</div>
+                                        </div>
                                     </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$33,890</div>
-                                        <div class="breakdown-metric-label">Cost</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">35.3%</div>
-                                        <div class="breakdown-metric-label">Margin</div>
-                                    </div>
-                                </div>
-                                <div class="breakdown-progress">
-                                    <div class="progress-label">
-                                        <span>Performance</span>
-                                        <span>85%</span>
-                                    </div>
-                                    <div class="progress-bar-container">
-                                        <div class="progress-bar" style="width: 85%"></div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="breakdown-card medium-margin">
-                                <div class="breakdown-header">
-                                    <div class="breakdown-category">Clothing</div>
-                                    <div class="breakdown-percentage">32.1%</div>
-                                </div>
-                                <div class="breakdown-metrics">
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$11,890</div>
-                                        <div class="breakdown-metric-label">Profit</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$45,670</div>
-                                        <div class="breakdown-metric-label">Revenue</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$33,780</div>
-                                        <div class="breakdown-metric-label">Cost</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">26.0%</div>
-                                        <div class="breakdown-metric-label">Margin</div>
+                                    <div class="breakdown-progress">
+                                        <div class="progress-label">
+                                            <span>Profit Share</span>
+                                            <span>{{ $progress }}%</span>
+                                        </div>
+                                        <div class="progress-bar-container">
+                                            <div class="progress-bar" style="width: {{ $progress }}%"></div>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="breakdown-progress">
-                                    <div class="progress-label">
-                                        <span>Performance</span>
-                                        <span>72%</span>
-                                    </div>
-                                    <div class="progress-bar-container">
-                                        <div class="progress-bar" style="width: 72%"></div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="breakdown-card low-margin">
-                                <div class="breakdown-header">
-                                    <div class="breakdown-category">Food & Beverages</div>
-                                    <div class="breakdown-percentage">22.7%</div>
-                                </div>
-                                <div class="breakdown-metrics">
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$4,227</div>
-                                        <div class="breakdown-metric-label">Profit</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$23,880</div>
-                                        <div class="breakdown-metric-label">Revenue</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">$19,653</div>
-                                        <div class="breakdown-metric-label">Cost</div>
-                                    </div>
-                                    <div class="breakdown-metric">
-                                        <div class="breakdown-metric-value">17.7%</div>
-                                        <div class="breakdown-metric-label">Margin</div>
-                                    </div>
-                                </div>
-                                <div class="breakdown-progress">
-                                    <div class="progress-label">
-                                        <span>Performance</span>
-                                        <span>58%</span>
-                                    </div>
-                                    <div class="progress-bar-container">
-                                        <div class="progress-bar" style="width: 58%"></div>
-                                    </div>
-                                </div>
-                            </div>
+                            @empty
+                                <p>No category profit data found for the selected filters.</p>
+                            @endforelse
                         </div>
                     </div>
 
@@ -884,12 +831,12 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="amount neutral">$49,500.00</span></td>
-                                    <td><span class="amount neutral">$31,500.00</span></td>
-                                    <td><span class="amount positive">$18,000.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}49,500.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}31,500.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}18,000.00</span></td>
                                     <td><span class="profit-margin-badge high">36.4%</span></td>
                                     <td>45</td>
-                                    <td><span class="amount positive">$400.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}400.00</span></td>
                                 </tr>
                                 <tr>
                                     <td>
@@ -901,12 +848,12 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="amount neutral">$3,840.00</span></td>
-                                    <td><span class="amount neutral">$2,560.00</span></td>
-                                    <td><span class="amount positive">$1,280.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}3,840.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}2,560.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}1,280.00</span></td>
                                     <td><span class="profit-margin-badge high">33.3%</span></td>
                                     <td>128</td>
-                                    <td><span class="amount positive">$10.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}10.00</span></td>
                                 </tr>
                                 <tr>
                                     <td>
@@ -918,12 +865,12 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="amount neutral">$2,225.00</span></td>
-                                    <td><span class="amount neutral">$1,780.00</span></td>
-                                    <td><span class="amount positive">$445.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}2,225.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}1,780.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}445.00</span></td>
                                     <td><span class="profit-margin-badge medium">20.0%</span></td>
                                     <td>89</td>
-                                    <td><span class="amount positive">$5.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}5.00</span></td>
                                 </tr>
                                 <tr>
                                     <td>
@@ -935,12 +882,12 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="amount neutral">$29,988.00</span></td>
-                                    <td><span class="amount neutral">$21,588.00</span></td>
-                                    <td><span class="amount positive">$8,400.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}29,988.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}21,588.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}8,400.00</span></td>
                                     <td><span class="profit-margin-badge medium">28.0%</span></td>
                                     <td>12</td>
-                                    <td><span class="amount positive">$700.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}700.00</span></td>
                                 </tr>
                                 <tr>
                                     <td>
@@ -952,12 +899,12 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="amount neutral">$8,040.00</span></td>
-                                    <td><span class="amount neutral">$6,432.00</span></td>
-                                    <td><span class="amount positive">$1,608.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}8,040.00</span></td>
+                                    <td><span class="amount neutral">{{ $baseSymbol }}6,432.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}1,608.00</span></td>
                                     <td><span class="profit-margin-badge medium">20.0%</span></td>
                                     <td>67</td>
-                                    <td><span class="amount positive">$24.00</span></td>
+                                    <td><span class="amount positive">{{ $baseSymbol }}24.00</span></td>
                                 </tr>
                             </tbody>
                         </table>
@@ -1008,6 +955,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 $(document).ready(function() {
+    const currencySymbol = @json($baseSymbol);
     // Initialize Profit Trend Chart
     const profitTrendCtx = document.getElementById('profitTrendChart').getContext('2d');
     const profitTrendChart = new Chart(profitTrendCtx, {
@@ -1051,7 +999,7 @@ $(document).ready(function() {
                     beginAtZero: true,
                     ticks: {
                         callback: function(value) {
-                            return '$' + value.toLocaleString();
+                            return currencySymbol + value.toLocaleString();
                         }
                     }
                 }
@@ -1113,7 +1061,7 @@ $(document).ready(function() {
     $('.stat-value, .breakdown-metric-value').each(function() {
         const $this = $(this);
         const text = $this.text();
-        const isPrice = text.includes('$');
+        const isPrice = currencySymbol && text.includes(currencySymbol);
         const isPercentage = text.includes('%');
         const countTo = parseFloat(text.replace(/[^0-9.]/g, ''));
         
@@ -1125,7 +1073,7 @@ $(document).ready(function() {
             step: function() {
                 let displayValue;
                 if (isPrice) {
-                    displayValue = '$' + Math.floor(this.countNum).toLocaleString();
+                    displayValue = currencySymbol + Math.floor(this.countNum).toLocaleString();
                 } else if (isPercentage) {
                     displayValue = this.countNum.toFixed(1) + '%';
                 } else {

@@ -21,6 +21,10 @@ class Product extends Model
         'price_2',
         'price_3',
         'price_4',
+        'sp1',
+        'sp2',
+        'sp3',
+        'sp4',
         'cost_price',
         'sku',
         'barcode',
@@ -38,6 +42,10 @@ class Product extends Model
         'price_2' => 'decimal:2',
         'price_3' => 'decimal:2',
         'price_4' => 'decimal:2',
+        'sp1' => 'decimal:2',
+        'sp2' => 'decimal:2',
+        'sp3' => 'decimal:2',
+        'sp4' => 'decimal:2',
         'cost_price' => 'decimal:2',
         'stock_quantity' => 'integer',
         'min_stock_level' => 'integer',
@@ -73,7 +81,19 @@ class Product extends Model
             'price_2' => $this->price_2,
             'price_3' => $this->price_3,
             'price_4' => $this->price_4,
+            'sp1' => $this->sp1,
+            'sp2' => $this->sp2,
+            'sp3' => $this->sp3,
+            'sp4' => $this->sp4,
         ];
+    }
+
+    public function getSecondaryPriceForMode(int $mode = 1): float
+    {
+        $priceField = 'sp' . min(max($mode, 1), 4);
+        $price = $this->{$priceField};
+
+        return (float) ($price ?? 0);
     }
 
     public function group()

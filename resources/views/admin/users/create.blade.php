@@ -158,9 +158,9 @@
                     </div>
                 </div>
 
-                <div class="form-group">
-                    <label for="company_id">Company *</label>
-                    <select name="company_id" id="company_id" required onchange="updateBranches(); showCompanyInfo();">
+                <div class="form-group" id="companyGroup">
+                    <label for="company_id">Company</label>
+                    <select name="company_id" id="company_id" onchange="updateBranches(); showCompanyInfo();">
                         <option value="">Select Company</option>
                         @foreach($companies as $company)
                             <option value="{{ $company->id }}" 
@@ -184,7 +184,7 @@
                     </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="branchGroup">
                     <label for="branch_id">Branch (Optional)</label>
                     <select name="branch_id" id="branch_id">
                         <option value="">No specific branch</option>
@@ -195,7 +195,7 @@
                     @enderror
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="brandAccessGroup">
                     <label>Brand Access Control</label>
                     <div style="background: #f8f9fa; padding: 15px; border-radius: 5px; margin-top: 5px;">
                         <p style="margin: 0 0 10px 0; font-size: 14px; color: #666;">
@@ -211,7 +211,7 @@
                     @enderror
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" id="branchAccessGroup">
                     <label>Branch Access Control</label>
                     <div style="background: #f8f9fa; padding: 15px; border-radius: 5px; margin-top: 5px;">
                         <p style="margin: 0 0 10px 0; font-size: 14px; color: #666;">
@@ -253,6 +253,7 @@
         const roleDescriptions = {
             'admin': 'Full access to company data, can manage brands, branches, users, and POS devices.',
             'manager': 'Can manage products, sales, and view reports within assigned brands.',
+            'customer_support': 'Can handle customer calls, follow-up support entries, and customer support dashboard.',
             'user': 'Basic access to view data and perform limited operations.',
             'pos_user': 'Access to POS system for sales transactions and basic inventory.'
         };
@@ -267,15 +268,43 @@
                 description.innerHTML = '<p style="margin: 0; font-size: 14px;">' + roleDescriptions[select.value] + '</p>';
                 info.style.display = 'block';
 
-                // Show company role selection for non-admin roles
-                if (select.value !== 'admin' && select.value !== 'master_admin') {
+                // Show company role selection for non-admin roles except global customer_support
+                if (select.value !== 'admin' && select.value !== 'master_admin' && select.value !== 'customer_support') {
                     companyRoleGroup.style.display = 'block';
                 } else {
                     companyRoleGroup.style.display = 'none';
                 }
+
+                toggleCompanyFields(select.value === 'customer_support');
             } else {
                 info.style.display = 'none';
                 companyRoleGroup.style.display = 'none';
+                toggleCompanyFields(false);
+            }
+        }
+
+        function toggleCompanyFields(isSupportRole) {
+            const companyGroup = document.getElementById('companyGroup');
+            const branchGroup = document.getElementById('branchGroup');
+            const brandAccessGroup = document.getElementById('brandAccessGroup');
+            const branchAccessGroup = document.getElementById('branchAccessGroup');
+            const companySelect = document.getElementById('company_id');
+            const branchSelect = document.getElementById('branch_id');
+            const companyInfo = document.getElementById('companyInfo');
+
+            if (isSupportRole) {
+                companySelect.value = '';
+                branchSelect.innerHTML = '<option value="">No specific branch</option>';
+                companyInfo.style.display = 'none';
+                companyGroup.style.display = 'none';
+                branchGroup.style.display = 'none';
+                brandAccessGroup.style.display = 'none';
+                branchAccessGroup.style.display = 'none';
+            } else {
+                companyGroup.style.display = 'block';
+                branchGroup.style.display = 'block';
+                brandAccessGroup.style.display = 'block';
+                branchAccessGroup.style.display = 'block';
             }
         }
 

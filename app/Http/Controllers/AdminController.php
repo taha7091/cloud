@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use App\Models\Company;
 use App\Models\Brand;
 use App\Models\User;
@@ -183,6 +184,10 @@ class AdminController extends Controller
             'address' => 'nullable|string|max:500',
             'phone' => 'nullable|string|max:20',
             'email' => 'nullable|email|max:255',
+            'receipt_line_1' => 'nullable|string|max:255',
+            'receipt_line_2' => 'nullable|string|max:255',
+            'receipt_line_3' => 'nullable|string|max:255',
+            'receipt_line_4' => 'nullable|string|max:255',
         ]);
 
         Branch::create($request->all());
@@ -213,6 +218,10 @@ class AdminController extends Controller
             'address' => 'nullable|string|max:500',
             'phone' => 'nullable|string|max:20',
             'email' => 'nullable|email|max:255',
+            'receipt_line_1' => 'nullable|string|max:255',
+            'receipt_line_2' => 'nullable|string|max:255',
+            'receipt_line_3' => 'nullable|string|max:255',
+            'receipt_line_4' => 'nullable|string|max:255',
         ]);
 
         $branch->update($request->all());
@@ -279,7 +288,7 @@ class AdminController extends Controller
     public function removeInventoryTransactions(Request $request, $companyId)
     {
         $request->validate([
-            'confirmation' => 'required|string|in:REMOVE_INVENTORY'
+            'confirmation' => 'required|string|in:REMOVE_INVENTORY,REMOVE_INVENTORY_TRANSACTIONS'
         ]);
 
         $company = Company::findOrFail($companyId);
@@ -465,38 +474,93 @@ class AdminController extends Controller
     // User Management
     public function usersIndex()
     {
-        $users = User::with(['company', 'branch', 'companyRole'])
-                    ->paginate(15);
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
 
-        $companies = Company::all();
+        $usersQuery = User::with(['company', 'branch', 'companyRole']);
+        $companiesQuery = Company::query();
+
+        if (!$authUser->isMasterAdmin()) {
+            $usersQuery->where('company_id', $authUser->company_id)
+                ->where('role', '!=', 'master_admin');
+            $companiesQuery->where('id', $authUser->company_id);
+        }
+
+        if ($authUser->isManager()) {
+            $usersQuery->whereNotIn('role', ['admin', 'master_admin', 'customer_support']);
+        }
+
+        $users = $usersQuery->paginate(15);
+        $companies = $companiesQuery->get();
 
         return view('admin.users.index', compact('users', 'companies'));
     }
 
     public function usersCreate()
     {
-        $companies = Company::all();
-        $branches = Branch::all();
-        $companyRoles = \App\Models\CompanyRole::where('is_active', true)->get();
-        $allowedRoles = ['master_admin', 'admin', 'manager', 'user', 'pos_user', 'cashier'];
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
+
+        $companies = $authUser->isMasterAdmin()
+            ? Company::all()
+            : Company::where('id', $authUser->company_id)->get();
+
+        $branches = $authUser->isMasterAdmin()
+            ? Branch::all()
+            : Branch::where('company_id', $authUser->company_id)->get();
+
+        $companyRoles = \App\Models\CompanyRole::where('is_active', true)
+            ->when(!$authUser->isMasterAdmin(), fn ($q) => $q->where('company_id', $authUser->company_id))
+            ->get();
+
+        $allowedRoles = $this->allowedManagedRoles($authUser);
 
         return view('admin.users.create', compact('companies', 'branches', 'companyRoles', 'allowedRoles'));
     }
 
     public function usersStore(Request $request)
     {
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
+
         $request->validate([
-            'company_id' => 'required|exists:companies,id',
+            'company_id' => [
+                Rule::requiredIf(fn () => $request->input('role') !== 'customer_support'),
+                'nullable',
+                'exists:companies,id',
+            ],
             'branch_id' => 'nullable|exists:branches,id',
             'company_role_id' => 'nullable|exists:company_roles,id',
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:8',
             'pin' => 'nullable|string|max:10',
-            'role' => 'required|in:master_admin,admin,manager,user,pos_user,cashier',
+            'role' => 'required|in:master_admin,admin,manager,customer_support,user,pos_user,cashier',
         ]);
 
-        User::create($request->all());
+        $data = $request->all();
+        $this->assertRoleCanBeManaged($authUser, $data['role'] ?? null);
+
+        if (!$authUser->isMasterAdmin()) {
+            $data['company_id'] = $authUser->company_id;
+            if (!empty($data['branch_id'])) {
+                $branch = Branch::find($data['branch_id']);
+                abort_unless($branch && $branch->company_id === $authUser->company_id, 403, 'Unauthorized branch assignment.');
+            }
+            if (!empty($data['company_role_id'])) {
+                $companyRole = \App\Models\CompanyRole::find($data['company_role_id']);
+                abort_unless($companyRole && $companyRole->company_id === $authUser->company_id, 403, 'Unauthorized company role assignment.');
+            }
+        }
+
+        if (($data['role'] ?? null) === 'customer_support') {
+            abort_unless($authUser->isMasterAdmin(), 403, 'Only the master admin can create customer support users.');
+            $data['company_id'] = null;
+            $data['branch_id'] = null;
+            $data['company_role_id'] = null;
+        }
+
+        User::create($data);
 
         return redirect()->route('admin.users.index')
                         ->with('success', 'User created successfully.');
@@ -504,34 +568,83 @@ class AdminController extends Controller
 
     public function usersShow(User $user)
     {
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
+        $this->authorizeManagedUserTarget($authUser, $user);
+
         $user->load(['company', 'branch', 'companyRole', 'cashierPrivileges']);
         return view('admin.users.show', compact('user'));
     }
 
     public function usersEdit(User $user)
     {
-        $companies = Company::all();
-        $branches = Branch::all();
-        $companyRoles = \App\Models\CompanyRole::where('is_active', true)->get();
-        $allowedRoles = ['master_admin', 'admin', 'manager', 'user', 'pos_user', 'cashier'];
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
+        $this->authorizeManagedUserTarget($authUser, $user);
+
+        $companies = $authUser->isMasterAdmin()
+            ? Company::all()
+            : Company::where('id', $authUser->company_id)->get();
+
+        $branches = $authUser->isMasterAdmin()
+            ? Branch::all()
+            : Branch::where('company_id', $authUser->company_id)->get();
+
+        $companyRoles = \App\Models\CompanyRole::where('is_active', true)
+            ->when(!$authUser->isMasterAdmin(), fn ($q) => $q->where('company_id', $authUser->company_id))
+            ->get();
+
+        $allowedRoles = $this->allowedManagedRoles($authUser);
 
         return view('admin.users.edit', compact('user', 'companies', 'branches', 'companyRoles', 'allowedRoles'));
     }
 
     public function usersUpdate(Request $request, User $user)
     {
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
+        $this->authorizeManagedUserTarget($authUser, $user);
+
         $request->validate([
-            'company_id' => 'required|exists:companies,id',
+            'company_id' => [
+                Rule::requiredIf(fn () => $request->input('role') !== 'customer_support'),
+                'nullable',
+                'exists:companies,id',
+            ],
             'branch_id' => 'nullable|exists:branches,id',
             'company_role_id' => 'nullable|exists:company_roles,id',
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email,' . $user->id,
             'password' => 'nullable|string|min:8',
             'pin' => 'nullable|string|max:10',
-            'role' => 'required|in:master_admin,admin,manager,user,pos_user,cashier',
+            'role' => 'required|in:master_admin,admin,manager,customer_support,user,pos_user,cashier',
         ]);
 
-        $user->update($request->all());
+        $data = $request->all();
+        $this->assertRoleCanBeManaged($authUser, $data['role'] ?? null);
+
+        if (($data['role'] ?? null) === 'customer_support') {
+            abort_unless($authUser->isMasterAdmin(), 403, 'Only the master admin can assign the customer support role.');
+            $data['company_id'] = null;
+            $data['branch_id'] = null;
+            $data['company_role_id'] = null;
+        } else {
+            if (!$authUser->isMasterAdmin()) {
+                $data['company_id'] = $authUser->company_id;
+            }
+
+            if (!empty($data['branch_id'])) {
+                $branch = Branch::find($data['branch_id']);
+                abort_unless($branch && ($authUser->isMasterAdmin() || $branch->company_id === $authUser->company_id), 403, 'Unauthorized branch assignment.');
+            }
+
+            if (!empty($data['company_role_id'])) {
+                $companyRole = \App\Models\CompanyRole::find($data['company_role_id']);
+                abort_unless($companyRole && ($authUser->isMasterAdmin() || $companyRole->company_id === $authUser->company_id), 403, 'Unauthorized company role assignment.');
+            }
+        }
+
+        $user->update($data);
 
         return redirect()->route('admin.users.index')
                         ->with('success', 'User updated successfully.');
@@ -539,10 +652,55 @@ class AdminController extends Controller
 
     public function usersDestroy(User $user)
     {
+        $authUser = Auth::user();
+        $this->authorizeUserManagementAccess($authUser);
+        $this->authorizeManagedUserTarget($authUser, $user);
+
         $user->delete();
 
         return redirect()->route('admin.users.index')
                         ->with('success', 'User deleted successfully.');
+    }
+
+    private function authorizeUserManagementAccess(User $authUser): void
+    {
+        abort_unless(
+            $authUser->isMasterAdmin() || $authUser->isAdmin() || $authUser->isManager(),
+            403,
+            'Access denied. User management privileges required.'
+        );
+    }
+
+    private function authorizeManagedUserTarget(User $authUser, User $targetUser): void
+    {
+        if ($authUser->isMasterAdmin()) {
+            return;
+        }
+
+        abort_if($targetUser->role === 'master_admin', 403, 'You cannot manage the master admin account.');
+        abort_if($targetUser->company_id !== $authUser->company_id, 403, 'You can only manage users from your own company.');
+
+        if ($authUser->isManager()) {
+            abort_if(in_array($targetUser->role, ['admin', 'master_admin', 'customer_support'], true), 403, 'Managers cannot manage admin or support accounts.');
+        }
+    }
+
+    private function allowedManagedRoles(User $authUser): array
+    {
+        if ($authUser->isMasterAdmin()) {
+            return ['master_admin', 'admin', 'manager', 'customer_support', 'user', 'pos_user', 'cashier'];
+        }
+
+        if ($authUser->isAdmin()) {
+            return ['manager', 'user', 'pos_user', 'cashier'];
+        }
+
+        return ['user', 'pos_user', 'cashier'];
+    }
+
+    private function assertRoleCanBeManaged(User $authUser, ?string $role): void
+    {
+        abort_unless(in_array($role, $this->allowedManagedRoles($authUser), true), 403, 'You are not allowed to assign that role.');
     }
 }
 ?>

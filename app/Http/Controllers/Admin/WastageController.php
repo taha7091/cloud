@@ -7,6 +7,7 @@ use App\Models\Wastage;
 use App\Models\WastageReason;
 use App\Models\InventoryItem;
 use App\Models\InventoryLocation;
+use App\Models\Branch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -18,10 +19,23 @@ class WastageController extends Controller
      */
     public function index(Request $request)
     {
-        $companyId = Auth::user()->company_id;
+        $user = Auth::user();
+        $companyId = $user->company_id;
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $selectedBranchId = $this->resolveSelectedBranchId($user, $selectedBrandId);
 
         $query = Wastage::with(['inventoryItem', 'location', 'wastageReason', 'user'])
-            ->forCompany($companyId);
+            ->forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->whereHas('location', function ($locationQuery) use ($selectedBrandId) {
+                    $locationQuery->where('brand_id', $selectedBrandId);
+                });
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->whereHas('location', function ($locationQuery) use ($selectedBranchId) {
+                    $locationQuery->where('branch_id', $selectedBranchId);
+                });
+            });
 
         // Apply filters
         if ($request->filled('item')) {
@@ -47,7 +61,15 @@ class WastageController extends Controller
                           ->orderBy('id', 'desc')
                           ->paginate(15);
 
-        $locations = InventoryLocation::forCompany($companyId)->active()->get();
+        $locations = InventoryLocation::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
+            ->active()
+            ->get();
 
         return view('admin.wastage.index', compact('wastages', 'locations'));
     }
@@ -57,14 +79,31 @@ class WastageController extends Controller
      */
     public function create()
     {
-        $companyId = Auth::user()->company_id;
+        $user = Auth::user();
+        $companyId = $user->company_id;
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $selectedBranchId = $this->resolveSelectedBranchId($user, $selectedBrandId);
 
         $inventoryItems = InventoryItem::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
 
-        $locations = InventoryLocation::forCompany($companyId)->active()->get();
+        $locations = InventoryLocation::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
+            ->active()
+            ->get();
         $wastageReasons = WastageReason::forCompany($companyId)->active()->get();
 
         return view('admin.wastage.create', compact('inventoryItems', 'locations', 'wastageReasons'));
@@ -84,21 +123,36 @@ class WastageController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
-        $companyId = Auth::user()->company_id;
+        $user = Auth::user();
+        $companyId = $user->company_id;
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $selectedBranchId = $this->resolveSelectedBranchId($user, $selectedBrandId);
 
         // Verify the inventory item belongs to the company
         $inventoryItem = InventoryItem::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
             ->findOrFail($request->inventory_item_id);
 
         // Verify the location belongs to the company
         $location = InventoryLocation::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
             ->findOrFail($request->location_id);
 
         // Verify the wastage reason belongs to the company
         $wastageReason = WastageReason::forCompany($companyId)
             ->findOrFail($request->wastage_reason_id);
 
-        DB::transaction(function () use ($request, $companyId, $inventoryItem) {
+        DB::transaction(function () use ($request, $companyId, $inventoryItem, $location, $selectedBrandId) {
             // Calculate cost per stock unit (convert from buying unit cost)
             // Example: Buy 1kg for $10, stock in grams, so 1kg = 1000g, cost per gram = 10/1000 = $0.01
             $buyingCost = $inventoryItem->cost_price ?? 0;
@@ -108,6 +162,7 @@ class WastageController extends Controller
 
             Wastage::create([
                 'company_id' => $companyId,
+                'brand_id' => $location->brand_id ?: $inventoryItem->brand_id ?: $selectedBrandId,
                 'user_id' => Auth::id(),
                 'inventory_item_id' => $request->inventory_item_id,
                 'location_id' => $request->location_id,
@@ -152,14 +207,31 @@ class WastageController extends Controller
             abort(403);
         }
 
-        $companyId = Auth::user()->company_id;
+        $user = Auth::user();
+        $companyId = $user->company_id;
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $selectedBranchId = $this->resolveSelectedBranchId($user, $selectedBrandId);
 
         $inventoryItems = InventoryItem::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
 
-        $locations = InventoryLocation::forCompany($companyId)->active()->get();
+        $locations = InventoryLocation::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
+            ->active()
+            ->get();
         $wastageReasons = WastageReason::forCompany($companyId)->active()->get();
 
         return view('admin.wastage.edit', compact('wastage', 'inventoryItems', 'locations', 'wastageReasons'));
@@ -184,21 +256,36 @@ class WastageController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
-        $companyId = Auth::user()->company_id;
+        $user = Auth::user();
+        $companyId = $user->company_id;
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $selectedBranchId = $this->resolveSelectedBranchId($user, $selectedBrandId);
 
         // Verify the inventory item belongs to the company
         $inventoryItem = InventoryItem::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
             ->findOrFail($request->inventory_item_id);
 
         // Verify the location belongs to the company
         $location = InventoryLocation::forCompany($companyId)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($q) use ($selectedBranchId) {
+                $q->where('branch_id', $selectedBranchId);
+            })
             ->findOrFail($request->location_id);
 
         // Verify the wastage reason belongs to the company
         $wastageReason = WastageReason::forCompany($companyId)
             ->findOrFail($request->wastage_reason_id);
 
-        DB::transaction(function () use ($request, $wastage, $inventoryItem) {
+        DB::transaction(function () use ($request, $wastage, $inventoryItem, $location, $selectedBrandId) {
             $oldQuantity = $wastage->quantity;
             $newQuantity = $request->quantity;
             $quantityDifference = $newQuantity - $oldQuantity;
@@ -211,6 +298,7 @@ class WastageController extends Controller
             $totalCost = $newQuantity * $unitCost;
 
             $wastage->update([
+                'brand_id' => $location->brand_id ?: $inventoryItem->brand_id ?: $selectedBrandId,
                 'inventory_item_id' => $request->inventory_item_id,
                 'location_id' => $request->location_id,
                 'wastage_reason_id' => $request->wastage_reason_id,
@@ -254,5 +342,20 @@ class WastageController extends Controller
 
         return redirect()->route('admin.wastage.index')
             ->with('success', 'Wastage record deleted successfully.');
+    }
+
+    private function resolveSelectedBranchId($user, ?int $selectedBrandId): ?int
+    {
+        if (!$user->branch_id) {
+            return null;
+        }
+
+        return Branch::query()
+            ->where('id', $user->branch_id)
+            ->where('company_id', $user->company_id)
+            ->when($selectedBrandId, function ($q) use ($selectedBrandId) {
+                $q->where('brand_id', $selectedBrandId);
+            })
+            ->value('id');
     }
 }

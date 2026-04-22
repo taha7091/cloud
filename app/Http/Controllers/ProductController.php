@@ -8,9 +8,12 @@ use App\Models\Product;
 use App\Models\Group;
 use App\Models\Branch;
 use App\Models\BranchProductStock;
+use App\Models\Currency;
+use App\Traits\HasCompanyCurrencies;
 
 class ProductController extends Controller
 {
+    use HasCompanyCurrencies;
     /**
      * Get products with access control
      */
@@ -236,6 +239,8 @@ class ProductController extends Controller
         $user = Auth::user();
         $priceMode = $request->input('price_mode', 1);
         $branchId = $request->input('branch_id');
+        $branchContext = $branchId ? Branch::find($branchId) : null;
+        $hasSecondaryCurrency = !empty($branchContext?->secondary_currency);
 
         // Build query with relationships
         $query = Product::with(['group.division.category.brand'])
@@ -284,13 +289,17 @@ class ProductController extends Controller
             'price_2',
             'price_3',
             'price_4',
+            'sp1',
+            'sp2',
+            'sp3',
+            'sp4',
             'cost_price',
             'stock_quantity',
             'min_stock_level',
             'barcode',
             'color',
             'group_id'
-        ])->get()->map(function($product) use ($priceMode, $branchId) {
+        ])->get()->map(function($product) use ($priceMode, $branchId, $hasSecondaryCurrency) {
             $stockQuantity = $product->stock_quantity ?? 0;
             $minStockLevel = $product->min_stock_level;
             if ($branchId) {
@@ -308,6 +317,9 @@ class ProductController extends Controller
             $data['min_stock_level'] = $minStockLevel;
             // Add active_price based on requested price_mode
             $data['active_price'] = $product->getPriceForMode($priceMode);
+            $data['active_secondary_price'] = $hasSecondaryCurrency && method_exists($product, 'getSecondaryPriceForMode')
+                ? $product->getSecondaryPriceForMode($priceMode)
+                : 0;
             return $data;
         });
 
@@ -336,6 +348,28 @@ class ProductController extends Controller
 
         $priceMode = $request->input('price_mode', 1);
         $branchId = $request->input('branch_id');
+        $branchContext = $branchId ? Branch::find($branchId) : null;
+        $hasSecondaryCurrency = !empty($branchContext?->secondary_currency);
+        $companyId = (int) ($branchContext?->company_id ?: $user->company_id);
+
+        $baseCurrency = Currency::query()
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->where('is_base', true)
+            ->first();
+
+        $secondaryCurrency = null;
+        if (!empty($branchContext?->secondary_currency)) {
+            $secondaryCurrency = Currency::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->where('code', strtoupper($branchContext->secondary_currency))
+                ->first();
+        }
+
+        $secondaryRate = ($baseCurrency && $secondaryCurrency)
+            ? $this->getCurrencyRate($companyId, $secondaryCurrency->id)
+            : null;
 
         // Build query with relationships
         $query = Product::with(['group.division.category.brand'])
@@ -375,7 +409,7 @@ class ProductController extends Controller
         }
 
         // Get all active products for the user's company
-        $products = $query->get()->map(function($product) use ($priceMode, $branchId) {
+        $products = $query->get()->map(function($product) use ($priceMode, $branchId, $hasSecondaryCurrency) {
             $stockQuantity = $product->stock_quantity ?? 0;
             $minStockLevel = $product->min_stock_level;
             if ($branchId) {
@@ -397,7 +431,14 @@ class ProductController extends Controller
                 'price_2' => $product->price_2,
                 'price_3' => $product->price_3,
                 'price_4' => $product->price_4,
+                'sp1' => $product->sp1,
+                'sp2' => $product->sp2,
+                'sp3' => $product->sp3,
+                'sp4' => $product->sp4,
                 'active_price' => $product->getPriceForMode($priceMode),
+                'active_secondary_price' => $hasSecondaryCurrency && method_exists($product, 'getSecondaryPriceForMode')
+                    ? $product->getSecondaryPriceForMode($priceMode)
+                    : 0,
                 'cost_price' => $product->cost_price,
                 'stock_quantity' => $stockQuantity,
                 'min_stock_level' => $minStockLevel,
@@ -408,7 +449,9 @@ class ProductController extends Controller
                 'group_id' => $product->group_id,
                 'group' => $product->group ? [
                     'id' => $product->group->id,
-                    'name' => $product->group->name
+                    'name' => $product->group->name,
+                    'taxable' => (bool) $product->group->taxable,
+                    'tax_rate' => (float) ($product->group->tax_rate ?? 0),
                 ] : null,
                 'category' => $product->group?->division?->category?->name ?? 'Uncategorized',
                 'is_active' => $product->is_active,
@@ -422,7 +465,23 @@ class ProductController extends Controller
                 'products' => $products,
                 'count' => $products->count(),
                 'synced_at' => now()->toISOString(),
-                'price_mode' => $priceMode
+                'price_mode' => $priceMode,
+                'currency' => [
+                    'base' => $baseCurrency ? [
+                        'id' => $baseCurrency->id,
+                        'code' => $baseCurrency->code,
+                        'symbol' => $baseCurrency->symbol,
+                        'name' => $baseCurrency->name,
+                    ] : null,
+                    'secondary' => $secondaryCurrency ? [
+                        'id' => $secondaryCurrency->id,
+                        'code' => $secondaryCurrency->code,
+                        'symbol' => $secondaryCurrency->symbol,
+                        'name' => $secondaryCurrency->name,
+                    ] : null,
+                    'rate' => $secondaryRate,
+                    'branch_id' => $branchContext?->id,
+                ],
             ],
             'message' => 'Products synced successfully'
         ]);

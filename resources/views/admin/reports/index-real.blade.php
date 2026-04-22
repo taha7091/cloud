@@ -494,7 +494,7 @@
                             <li>Visual charts and graphs</li>
                         </ul>
                         <div class="report-actions">
-                            <a href="{{ route('admin.reports.sales-by-category') }}" class="btn-report btn-primary-report">
+                            <a href="{{ route('admin.reports.cloud') }}" class="btn-report btn-primary-report">
                                 <i class="fas fa-chart-pie"></i> View Report
                             </a>
                             <a href="#" class="btn-report btn-secondary-report">
@@ -546,7 +546,7 @@
                             <li>ROI calculations</li>
                         </ul>
                         <div class="report-actions">
-                            <a href="{{ route('admin.reports.profit-analysis') }}" class="btn-report btn-primary-report">
+                            <a href="{{ route('admin.reports.end-of-day') }}" class="btn-report btn-primary-report">
                                 <i class="fas fa-chart-area"></i> View Report
                             </a>
                             <a href="#" class="btn-report btn-secondary-report">

@@ -1,607 +1,398 @@
 @extends('layouts.admin')
 
-@section('title', 'Reports Dashboard')
-@section('page-title', 'Reports & Analytics')
+@section('title', 'Reports')
+@section('page-title', 'Reports')
 
 @section('styles')
 <style>
-    .reports-container {
-        background: var(--bg-primary);
+    .sales-reports-page {
+        background: #f3f4f6;
         min-height: 100vh;
-        padding: 2rem 0;
+        padding: 24px 0;
     }
 
-    .reports-header {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f093fb 100%);
-        color: white;
-        padding: 4rem 3rem;
-        text-align: center;
-        position: relative;
-        overflow: hidden;
-        border-radius: 25px 25px 0 0;
-        margin-bottom: 0;
-    }
-
-    .reports-header::before {
-        content: '';
-        position: absolute;
-        top: -50%;
-        left: -50%;
-        width: 200%;
-        height: 200%;
-        background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
-        animation: rotate 20s linear infinite;
-    }
-
-    @keyframes rotate {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-    }
-
-    .reports-title {
-        font-size: 3.5rem;
-        font-weight: 900;
-        margin: 0;
-        position: relative;
-        z-index: 2;
-        text-shadow: 0 4px 8px rgba(0,0,0,0.2);
-        background: linear-gradient(45deg, #ffffff, #f0f8ff);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        background-clip: text;
-        animation: titleGlow 3s ease-in-out infinite alternate;
-    }
-
-    @keyframes titleGlow {
-        from { filter: drop-shadow(0 0 10px rgba(255,255,255,0.3)); }
-        to { filter: drop-shadow(0 0 20px rgba(255,255,255,0.6)); }
-    }
-
-    .reports-subtitle {
-        opacity: 0.95;
-        margin-top: 1rem;
-        position: relative;
-        z-index: 2;
-        font-size: 1.3rem;
-        font-weight: 300;
-        letter-spacing: 1px;
-    }
-
-    .reports-icon {
-        position: absolute;
-        top: 2rem;
-        right: 3rem;
-        font-size: 4rem;
-        opacity: 0.2;
-        z-index: 1;
-        animation: float 6s ease-in-out infinite;
-    }
-
-    @keyframes float {
-        0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-20px); }
-    }
-
-    .stats-overview {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-        gap: 2rem;
-        margin: 2rem 0;
-        padding: 2rem;
-        background: var(--card-bg);
-        border-radius: 0 0 25px 25px;
-        box-shadow: 0 25px 80px rgba(0,0,0,0.1);
-    }
-
-    .stat-card {
-        background: var(--card-bg);
-        border-radius: 15px;
-        padding: 2rem;
-        text-align: center;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.1);
-        transition: all 0.3s ease;
-        position: relative;
+    .sr-shell {
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
         overflow: hidden;
     }
 
-    .stat-card::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 4px;
-        background: var(--stat-gradient);
-        transition: all 0.3s ease;
+    .sr-top {
+        padding: 18px 20px;
+        border-bottom: 1px solid #e5e7eb;
+        background: #fafafa;
     }
 
-    .stat-card:hover {
-        transform: translateY(-5px);
-        box-shadow: 0 15px 35px rgba(0,0,0,0.15);
-    }
-
-    .stat-card:hover::before {
-        height: 6px;
-        box-shadow: 0 0 20px var(--stat-glow);
-    }
-
-    .stat-card:nth-child(1) {
-        --stat-gradient: linear-gradient(90deg, #43e97b, #38f9d7);
-        --stat-glow: rgba(67, 233, 123, 0.5);
-    }
-
-    .stat-card:nth-child(2) {
-        --stat-gradient: linear-gradient(90deg, #4facfe, #00f2fe);
-        --stat-glow: rgba(79, 172, 254, 0.5);
-    }
-
-    .stat-card:nth-child(3) {
-        --stat-gradient: linear-gradient(90deg, #f093fb, #f5576c);
-        --stat-glow: rgba(240, 147, 251, 0.5);
-    }
-
-    .stat-card:nth-child(4) {
-        --stat-gradient: linear-gradient(90deg, #667eea, #764ba2);
-        --stat-glow: rgba(102, 126, 234, 0.5);
-    }
-
-    .stat-value {
-        font-size: 2.5rem;
-        font-weight: 900;
-        color: var(--text-primary);
-        margin-bottom: 0.5rem;
-    }
-
-    .stat-label {
-        color: var(--text-secondary);
-        font-size: 1rem;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-    }
-
-    .reports-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-        gap: 2rem;
-        padding: 3rem;
-        background: var(--bg-primary);
-    }
-
-    .report-card {
-        background: var(--card-bg);
-        border-radius: 20px;
-        padding: 2.5rem;
-        box-shadow: 0 15px 35px rgba(0,0,0,0.1);
-        transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
-        position: relative;
-        overflow: hidden;
-        border: 2px solid transparent;
-    }
-
-    .report-card::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 4px;
-        background: linear-gradient(90deg, var(--card-gradient));
-        transition: all 0.3s ease;
-    }
-
-    .report-card:hover {
-        transform: translateY(-10px) scale(1.02);
-        box-shadow: 0 25px 50px rgba(0,0,0,0.15);
-        border-color: var(--card-border);
-    }
-
-    .report-card:hover::before {
-        height: 6px;
-        box-shadow: 0 0 20px var(--card-glow);
-    }
-
-    .report-card.sales-by-item {
-        --card-gradient: #667eea, #764ba2;
-        --card-border: #667eea;
-        --card-glow: rgba(102, 126, 234, 0.5);
-    }
-
-    .report-card.sales-by-category {
-        --card-gradient: #4facfe, #00f2fe;
-        --card-border: #4facfe;
-        --card-glow: rgba(79, 172, 254, 0.5);
-    }
-
-    .report-card.inventory-status {
-        --card-gradient: #43e97b, #38f9d7;
-        --card-border: #43e97b;
-        --card-glow: rgba(67, 233, 123, 0.5);
-    }
-
-    .report-card.profit-analysis {
-        --card-gradient: #f093fb, #f5576c;
-        --card-border: #f093fb;
-        --card-glow: rgba(240, 147, 251, 0.5);
-    }
-
-    .report-icon {
-        width: 80px;
-        height: 80px;
-        border-radius: 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 2.5rem;
-        color: white;
-        margin-bottom: 2rem;
-        position: relative;
-        overflow: hidden;
-        transition: all 0.3s ease;
-    }
-
-    .report-icon::before {
-        content: '';
-        position: absolute;
-        top: -50%;
-        left: -50%;
-        width: 200%;
-        height: 200%;
-        background: linear-gradient(45deg, transparent, rgba(255,255,255,0.2), transparent);
-        transform: rotate(-45deg);
-        transition: all 0.3s ease;
-    }
-
-    .report-card:hover .report-icon {
-        transform: scale(1.1) rotate(5deg);
-    }
-
-    .report-card:hover .report-icon::before {
-        animation: shine 0.6s ease;
-    }
-
-    @keyframes shine {
-        0% { transform: translateX(-100%) translateY(-100%) rotate(-45deg); }
-        100% { transform: translateX(100%) translateY(100%) rotate(-45deg); }
-    }
-
-    .sales-by-item .report-icon {
-        background: linear-gradient(135deg, #667eea, #764ba2);
-        box-shadow: 0 15px 35px rgba(102, 126, 234, 0.3);
-    }
-
-    .sales-by-category .report-icon {
-        background: linear-gradient(135deg, #4facfe, #00f2fe);
-        box-shadow: 0 15px 35px rgba(79, 172, 254, 0.3);
-    }
-
-    .inventory-status .report-icon {
-        background: linear-gradient(135deg, #43e97b, #38f9d7);
-        box-shadow: 0 15px 35px rgba(67, 233, 123, 0.3);
-    }
-
-    .profit-analysis .report-icon {
-        background: linear-gradient(135deg, #f093fb, #f5576c);
-        box-shadow: 0 15px 35px rgba(240, 147, 251, 0.3);
-    }
-
-    .report-title {
-        font-size: 1.8rem;
-        font-weight: 800;
-        color: var(--text-primary);
-        margin-bottom: 1rem;
-        line-height: 1.2;
-    }
-
-    .report-description {
-        color: var(--text-secondary);
-        font-size: 1rem;
-        line-height: 1.6;
-        margin-bottom: 2rem;
-    }
-
-    .report-features {
-        list-style: none;
-        padding: 0;
-        margin-bottom: 2rem;
-    }
-
-    .report-features li {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        padding: 0.5rem 0;
-        color: var(--text-secondary);
-        font-size: 0.95rem;
-    }
-
-    .report-features li::before {
-        content: '✓';
-        color: #43e97b;
-        font-weight: bold;
-        font-size: 1.1rem;
-    }
-
-    .report-actions {
-        display: flex;
-        gap: 1rem;
-        margin-top: auto;
-    }
-
-    .btn-report {
-        flex: 1;
-        padding: 1rem 1.5rem;
-        border-radius: 15px;
+    .sr-title {
+        font-size: 34px;
         font-weight: 700;
+        color: #1f2937;
+        margin-bottom: 10px;
+    }
+
+    .sr-tabs {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .sr-tab {
+        border: 1px solid #e5e7eb;
+        background: #f9fafb;
+        color: #1d4ed8;
         text-decoration: none;
-        border: none;
-        cursor: pointer;
-        transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.75rem;
-        font-size: 1rem;
+        font-size: 14px;
+        padding: 8px 14px;
+        border-radius: 4px;
+    }
+
+    .sr-tab.active {
+        background: #e5e7eb;
+        color: #111827;
+        font-weight: 600;
+    }
+
+    .sr-layout {
+        display: grid;
+        grid-template-columns: 280px 1fr;
+        min-height: 620px;
+    }
+
+    .sr-left {
+        border-right: 1px solid #e5e7eb;
+        background: #f9fafb;
+        padding: 14px;
+    }
+
+    .sr-box {
+        border: 1px solid #e5e7eb;
+        border-radius: 6px;
+        background: #fff;
+        margin-bottom: 12px;
+        padding: 12px;
+    }
+
+    .sr-box-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #2563eb;
+        margin-bottom: 10px;
+    }
+
+    .sr-search {
+        width: 100%;
+        border: 1px solid #d1d5db;
+        border-radius: 4px;
+        padding: 8px 10px;
+    }
+
+    .sr-list {
+        display: grid;
+        gap: 8px;
+    }
+
+    .sr-link {
+        display: block;
+        border: 1px solid #e5e7eb;
+        border-radius: 4px;
+        background: #fff;
+        color: #1f2937;
+        text-decoration: none;
+        padding: 9px 10px;
+        font-size: 14px;
+    }
+
+    .sr-link.active {
+        background: #eff6ff;
+        border-color: #93c5fd;
+        color: #1d4ed8;
+        font-weight: 600;
+    }
+
+    .sr-main {
+        background: #fff;
+        padding: 14px;
+    }
+
+    .sr-filter-bar {
+        border: 1px solid #e5e7eb;
+        border-radius: 6px;
+        background: #f9fafb;
+        padding: 12px;
+        margin-bottom: 12px;
+    }
+
+    .sr-filter-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .sr-input,
+    .sr-select {
+        width: 100%;
+        border: 1px solid #d1d5db;
+        border-radius: 4px;
+        padding: 8px 10px;
+        background: #fff;
+    }
+
+    .sr-btn {
+        border: 1px solid #2563eb;
+        border-radius: 4px;
+        background: #2563eb;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 8px 12px;
+    }
+
+    .sr-summary {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+
+    .sr-stat {
+        border: 1px solid #e5e7eb;
+        border-radius: 6px;
+        background: #fff;
+        padding: 10px;
+    }
+
+    .sr-stat-label {
+        font-size: 12px;
+        color: #6b7280;
+        margin-bottom: 4px;
         text-transform: uppercase;
-        letter-spacing: 1px;
-        position: relative;
+    }
+
+    .sr-stat-value {
+        font-size: 20px;
+        font-weight: 700;
+        color: #111827;
+    }
+
+    .sr-stat-secondary {
+        margin-left: 6px;
+        font-size: 14px;
+        color: #6b7280;
+    }
+
+    .sr-content {
+        border: 1px solid #e5e7eb;
+        border-radius: 6px;
         overflow: hidden;
     }
 
-    .btn-report::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: -100%;
+    .sr-table {
         width: 100%;
-        height: 100%;
-        background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
-        transition: left 0.6s ease;
+        border-collapse: collapse;
     }
 
-    .btn-report:hover::before {
-        left: 100%;
+    .sr-table th,
+    .sr-table td {
+        border-bottom: 1px solid #e5e7eb;
+        padding: 10px;
+        text-align: left;
+        font-size: 14px;
     }
 
-    .btn-primary-report {
-        background: linear-gradient(135deg, var(--card-gradient));
-        color: white;
-        box-shadow: 0 8px 25px var(--card-glow);
+    .sr-table th {
+        background: #f9fafb;
+        color: #374151;
+        font-weight: 700;
     }
 
-    .btn-primary-report:hover {
-        transform: translateY(-3px) scale(1.05);
-        box-shadow: 0 12px 35px var(--card-glow);
+    .sr-empty {
+        padding: 24px;
+        color: #6b7280;
+        text-align: center;
     }
 
-    .btn-secondary-report {
-        background: var(--bg-secondary);
-        color: var(--text-primary);
-        border: 2px solid var(--border-color);
+    .sr-pagination {
+        padding: 10px;
+        background: #fff;
     }
 
-    .btn-secondary-report:hover {
-        background: var(--bg-primary);
-        transform: translateY(-2px);
-        box-shadow: 0 8px 25px rgba(0,0,0,0.1);
-        border-color: var(--card-border);
-    }
-
-    /* Mobile Responsive */
-    @media (max-width: 768px) {
-        .reports-grid {
+    @media (max-width: 1100px) {
+        .sr-layout {
             grid-template-columns: 1fr;
-            padding: 2rem;
         }
 
-        .reports-title {
-            font-size: 2.5rem;
+        .sr-left {
+            border-right: 0;
+            border-bottom: 1px solid #e5e7eb;
         }
 
-        .reports-header {
-            padding: 3rem 2rem;
+        .sr-filter-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
-        .report-card {
-            padding: 2rem;
-        }
-
-        .report-actions {
-            flex-direction: column;
-        }
-
-        .stats-overview {
-            grid-template-columns: repeat(2, 1fr);
+        .sr-summary {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
     }
 </style>
 @endsection
 
 @section('content')
-<div class="reports-container">
+<div class="sales-reports-page">
     <div class="container-fluid">
-        <div class="row justify-content-center">
-            <div class="col-12">
-                <!-- Reports Header -->
-                <div class="reports-header">
-                    <div class="reports-icon">📊</div>
-                    <h1 class="reports-title">Reports & Analytics taha</h1>
-                    <p class="reports-subtitle">Comprehensive business insights and data analysis</p>
+        <div class="sr-shell">
+            <div class="sr-top">
+                <h1 class="sr-title">Reports</h1>
+                <div class="sr-tabs">
+                    <a class="sr-tab active" href="{{ route('admin.reports.index') }}">Report Index</a>
+                    <a class="sr-tab" href="{{ route('admin.reports.cloud') }}">Sales Reports</a>
+                    <a class="sr-tab" href="{{ route('admin.reports.inventory-status') }}">Inventory Reports</a>
+                    <a class="sr-tab" href="{{ route('admin.reports.end-of-day') }}">Today &amp; History</a>
                 </div>
+            </div>
 
-                <!-- Quick Stats Overview -->
-                <div class="stats-overview">
-                    <div class="stat-card">
-                        <div class="stat-value">${{ number_format($todaysSales ?? 0, 2) }}</div>
-                        <div class="stat-label">Today's Sales</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value">{{ $todaysOrders ?? 0 }}</div>
-                        <div class="stat-label">Orders Today</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value">${{ number_format($thisMonthSales ?? 0, 2) }}</div>
-                        <div class="stat-label">This Month</div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-value">{{ number_format($stockLevel ?? 0, 1) }}%</div>
-                        <div class="stat-label">Stock Level</div>
-                    </div>
-                </div>
-
-                <!-- Reports Grid -->
-                <div class="reports-grid">
-                    <!-- Sales by Item Report -->
-                    <div class="report-card sales-by-item">
-                        <div class="report-icon">
-                            <i class="fas fa-chart-bar"></i>
-                        </div>
-                        <h3 class="report-title">Sales by Item</h3>
-                        <p class="report-description">
-                            Detailed analysis of individual product performance with sales quantities, revenue, and trends.
-                        </p>
-                        <ul class="report-features">
-                            <li>Product-wise sales breakdown</li>
-                            <li>Revenue and quantity analysis</li>
-                            <li>Top performing items</li>
-                            <li>Trend analysis over time</li>
-                            <li>Export to Excel/PDF</li>
-                        </ul>
-                        <div class="report-actions">
-                            <a href="{{ route('admin.reports.sales-by-item') }}" class="btn-report btn-primary-report">
-                                <i class="fas fa-chart-line"></i> View Report
-                            </a>
-                            <a href="#" class="btn-report btn-secondary-report">
-                                <i class="fas fa-cog"></i> Configure
-                            </a>
-                        </div>
+            <div class="sr-layout">
+                <aside class="sr-left">
+                    <div class="sr-box">
+                        <div class="sr-box-title">Search Reports</div>
+                        <input class="sr-search" type="text" placeholder="Search..." form="salesReportsFilter" name="search" value="{{ $search }}">
                     </div>
 
-                    <!-- Sales by Category Report -->
-                    <div class="report-card sales-by-category">
-                        <div class="report-icon">
-                            <i class="fas fa-chart-pie"></i>
-                        </div>
-                        <h3 class="report-title">Sales by Category</h3>
-                        <p class="report-description">
-                            Category-wise sales performance analysis with hierarchical breakdown and comparison metrics.
-                        </p>
-                        <ul class="report-features">
-                            <li>Category performance overview</li>
-                            <li>Brand and division breakdown</li>
-                            <li>Market share analysis</li>
-                            <li>Growth rate comparison</li>
-                            <li>Visual charts and graphs</li>
-                        </ul>
-                        <div class="report-actions">
-                            <a href="{{ route('admin.reports.sales-by-category') }}" class="btn-report btn-primary-report">
-                                <i class="fas fa-chart-pie"></i> View Report
-                            </a>
-                            <a href="#" class="btn-report btn-secondary-report">
-                                <i class="fas fa-cog"></i> Configure
-                            </a>
+                    <div class="sr-box">
+                        <div class="sr-box-title">Recently Viewed</div>
+                        <div class="sr-list">
+<a class="sr-link {{ $reportType === 'transactions_by_date' ? 'active' : '' }}" href="{{ route('admin.reports.index', array_merge(request()->query(), ['report_type' => 'transactions_by_date'])) }}">Transactions by Date</a>
+                            <a class="sr-link {{ $reportType === 'sales_by_item' ? 'active' : '' }}" href="{{ route('admin.reports.index', array_merge(request()->query(), ['report_type' => 'sales_by_item'])) }}">Sales by Item</a>
+                            <a class="sr-link" href="{{ route('admin.reports.sales-by-department') }}">Sales by Department</a>
                         </div>
                     </div>
+                </aside>
 
-                    <!-- Inventory Status Report -->
-                    <div class="report-card inventory-status">
-                        <div class="report-icon">
-                            <i class="fas fa-boxes"></i>
+                <main class="sr-main">
+                    <form id="salesReportsFilter" method="GET" action="{{ route('admin.reports.index') }}" class="sr-filter-bar">
+                        <div class="sr-filter-grid">
+                            <select class="sr-select" name="report_type">
+                                <option value="transactions_by_date" {{ $reportType === 'transactions_by_date' ? 'selected' : '' }}>Transactions by Date</option>
+                                <option value="sales_by_item" {{ $reportType === 'sales_by_item' ? 'selected' : '' }}>Sales by Item</option>
+                            </select>
+
+                            <select class="sr-select" name="branch_id">
+                                <option value="">All Branches</option>
+                                @foreach($branches as $branch)
+                                    <option value="{{ $branch->id }}" {{ (string) $branchId === (string) $branch->id ? 'selected' : '' }}>{{ $branch->name }}</option>
+                                @endforeach
+                            </select>
+
+                            @if(isset($currencies) && $currencies->count() > 1)
+                            <select class="sr-select" name="currency_id">
+                                <option value="">Base Currency</option>
+                                @foreach($currencies as $currency)
+                                    <option value="{{ $currency->id }}" {{ (string) $currencyId === (string) $currency->id ? 'selected' : '' }}>
+                                        {{ $currency->symbol }} {{ $currency->name }} ({{ $currency->code }})
+                                    </option>
+                                @endforeach
+                            </select>
+                            @else
+                            <div></div>
+                            @endif
+
+                            <input class="sr-input" type="date" name="start_date" value="{{ $startDate->format('Y-m-d') }}">
+                            <input class="sr-input" type="date" name="end_date" value="{{ $endDate->format('Y-m-d') }}">
+                            <button class="sr-btn" type="submit">Apply</button>
                         </div>
-                        <h3 class="report-title">Inventory Status</h3>
-                        <p class="report-description">
-                            Comprehensive inventory analysis with stock levels, reorder alerts, and movement tracking.
-                        </p>
-                        <ul class="report-features">
-                            <li>Current stock levels</li>
-                            <li>Low stock alerts</li>
-                            <li>Inventory valuation</li>
-                            <li>Movement history</li>
-                            <li>Reorder recommendations</li>
-                        </ul>
-                        <div class="report-actions">
-                            <a href="{{ route('admin.reports.inventory-status') }}" class="btn-report btn-primary-report">
-                                <i class="fas fa-warehouse"></i> View Report
-                            </a>
-                            <a href="#" class="btn-report btn-secondary-report">
-                                <i class="fas fa-cog"></i> Configure
-                            </a>
+                    </form>
+
+                    <div class="sr-summary">
+                        <div class="sr-stat">
+                            <div class="sr-stat-label">Transactions</div>
+                            <div class="sr-stat-value">{{ number_format($totalTransactions) }}</div>
+                        </div>
+                        <div class="sr-stat">
+                            <div class="sr-stat-label">Sales Amount</div>
+                            <div class="sr-stat-value">
+                                {{ $currencySymbol ?? '$' }}{{ number_format($totalSales, 2) }}
+                                @if(!empty($secondarySymbolForTotals) && !empty($secondaryRateForTotals))
+                                    <span class="sr-stat-secondary">({{ $secondarySymbolForTotals }}{{ number_format($totalSales * $secondaryRateForTotals, 2) }})</span>
+                                @endif
+                            </div>
+                        </div>
+                        <div class="sr-stat">
+                            <div class="sr-stat-label">Items Sold</div>
+                            <div class="sr-stat-value">{{ number_format($totalItemsSold) }}</div>
+                        </div>
+                        <div class="sr-stat">
+                            <div class="sr-stat-label">Average Ticket</div>
+                            <div class="sr-stat-value">{{ $currencySymbol ?? '$' }}{{ number_format($avgTransactionValue, 2) }}</div>
                         </div>
                     </div>
 
-                    <!-- Profit Analysis Report -->
-                    <div class="report-card profit-analysis">
-                        <div class="report-icon">
-                            <i class="fas fa-dollar-sign"></i>
-                        </div>
-                        <h3 class="report-title">Profit Analysis</h3>
-                        <p class="report-description">
-                            Detailed profit margin analysis with cost breakdown, markup calculations, and profitability insights.
-                        </p>
-                        <ul class="report-features">
-                            <li>Profit margin by product</li>
-                            <li>Cost analysis breakdown</li>
-                            <li>Markup percentage tracking</li>
-                            <li>Profitability trends</li>
-                            <li>ROI calculations</li>
-                        </ul>
-                        <div class="report-actions">
-                            <a href="{{ route('admin.reports.profit-analysis') }}" class="btn-report btn-primary-report">
-                                <i class="fas fa-chart-area"></i> View Report
-                            </a>
-                            <a href="#" class="btn-report btn-secondary-report">
-                                <i class="fas fa-cog"></i> Configure
-                            </a>
-                        </div>
+                    <div class="sr-content">
+                        @if($reportType === 'sales_by_item')
+                            @if($salesByItem->count())
+                                <table class="sr-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Item</th>
+                                            <th>SKU</th>
+                                            <th>Qty Sold</th>
+                                            <th>Sales</th>
+                                            <th>Avg. Price</th>
+                                            <th>Transactions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($salesByItem as $row)
+                                            <tr>
+                                                <td>{{ $row->name }}</td>
+                                                <td>{{ $row->sku ?? '-' }}</td>
+                                                <td>{{ number_format($row->total_quantity) }}</td>
+                                                <td>{{ ($currencySymbol ?? '$') }}{{ number_format($row->total_sales, 2) }}</td>
+                                                <td>{{ ($currencySymbol ?? '$') }}{{ number_format($row->avg_price, 2) }}</td>
+                                                <td>{{ number_format($row->transaction_count) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                                <div class="sr-pagination">
+                                    {{ $itemsPaginator?->links() }}
+                                </div>
+                            @else
+                                <div class="sr-empty">No item sales found for this filter.</div>
+                            @endif
+                        @else
+                            @if($transactionsByDate->count())
+                                <table class="sr-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th>Transactions</th>
+                                            <th>Items Sold</th>
+                                            <th>Total Sales</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($transactionsByDate as $row)
+                                            <tr>
+                                                <td>{{ \Carbon\Carbon::parse($row->report_date)->format('Y-m-d') }}</td>
+                                                <td>{{ number_format($row->transaction_count) }}</td>
+                                                <td>{{ number_format($row->items_sold) }}</td>
+                                                <td>{{ ($currencySymbol ?? '$') }}{{ number_format($row->total_sales, 2) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                                <div class="sr-pagination">
+                                    {{ $transactionsPaginator?->links() }}
+                                </div>
+                            @else
+                                <div class="sr-empty">No transactions found for this filter.</div>
+                            @endif
+                        @endif
                     </div>
-                </div>
+                </main>
             </div>
         </div>
     </div>
 </div>
-@endsection
-
-@section('scripts')
-<script>
-$(document).ready(function() {
-    // Animate stats on page load
-    $('.stat-value').each(function() {
-        const $this = $(this);
-        const text = $this.text();
-        const isPrice = text.includes('$');
-        const isPercentage = text.includes('%');
-        const countTo = parseFloat(text.replace(/[^0-9.]/g, ''));
-        
-        if (countTo > 0) {
-            $({ countNum: 0 }).animate({
-                countNum: countTo
-            }, {
-                duration: 2000,
-                easing: 'swing',
-                step: function() {
-                    let displayValue;
-                    if (isPrice) {
-                        displayValue = '$' + Math.floor(this.countNum).toLocaleString();
-                    } else if (isPercentage) {
-                        displayValue = this.countNum.toFixed(1) + '%';
-                    } else {
-                        displayValue = Math.floor(this.countNum).toLocaleString();
-                    }
-                    $this.text(displayValue);
-                },
-                complete: function() {
-                    $this.text(text);
-                }
-            });
-        }
-    });
-
-    // Add hover effects to report cards
-    $('.report-card').on('mouseenter', function() {
-        $(this).find('.report-icon').addClass('animate__animated animate__pulse');
-    }).on('mouseleave', function() {
-        $(this).find('.report-icon').removeClass('animate__animated animate__pulse');
-    });
-});
-</script>
 @endsection

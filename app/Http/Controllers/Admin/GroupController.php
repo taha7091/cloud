@@ -67,14 +67,10 @@ class GroupController extends Controller
             'division_id' => 'required|exists:divisions,id',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'color' => 'nullable|string|max:7',
-            'icon' => 'nullable|string|max:255',
             'sort_order' => 'nullable|integer|min:0',
-            'pos_x' => 'nullable|integer|min:0',
-            'pos_y' => 'nullable|integer|min:0',
-            'width' => 'nullable|integer|min:50',
-            'height' => 'nullable|integer|min:50',
-            'is_active' => 'boolean'
+            'is_active' => 'boolean',
+            'taxable' => 'boolean',
+            'tax_rate' => 'nullable|numeric|min:0|max:100',
         ]);
 
         $user = Auth::user();
@@ -86,6 +82,8 @@ class GroupController extends Controller
         }
 
         $validated['is_active'] = $validated['is_active'] ?? true;
+        $validated['taxable'] = $validated['taxable'] ?? false;
+        $validated['tax_rate'] = $validated['tax_rate'] ?? 0;
         $group = Group::create($validated);
 
         return redirect()->route('admin.groups.index')
@@ -144,14 +142,10 @@ class GroupController extends Controller
             'division_id' => 'required|exists:divisions,id',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'color' => 'nullable|string|max:7',
-            'icon' => 'nullable|string|max:255',
             'sort_order' => 'nullable|integer|min:0',
-            'pos_x' => 'nullable|integer|min:0',
-            'pos_y' => 'nullable|integer|min:0',
-            'width' => 'nullable|integer|min:50',
-            'height' => 'nullable|integer|min:50',
-            'is_active' => 'boolean'
+            'is_active' => 'boolean',
+            'taxable' => 'boolean',
+            'tax_rate' => 'nullable|numeric|min:0|max:100',
         ]);
 
         $user = Auth::user();
@@ -168,6 +162,8 @@ class GroupController extends Controller
         }
 
         $validated['is_active'] = $validated['is_active'] ?? false;
+        $validated['taxable'] = $validated['taxable'] ?? false;
+        $validated['tax_rate'] = $validated['tax_rate'] ?? 0;
         $group->update($validated);
 
         return redirect()->route('admin.groups.index')

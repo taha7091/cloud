@@ -714,6 +714,29 @@
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror
                                 </div>
+
+                                <div class="form-group">
+                                    <div class="form-check">
+                                        <input type="checkbox" name="taxable" id="taxable" class="form-check-input"
+                                               value="1" {{ old('taxable', false) ? 'checked' : '' }}>
+                                        <label class="form-check-label" for="taxable">
+                                            Taxable Group
+                                        </label>
+                                    </div>
+                                    @error('taxable')
+                                        <div class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
+                                </div>
+
+                                <div class="form-group">
+                                    <label class="form-label" for="tax_rate">Tax Rate (%)</label>
+                                    <input type="number" name="tax_rate" id="tax_rate" class="form-control @error('tax_rate') is-invalid @enderror"
+                                           value="{{ old('tax_rate', 0) }}" min="0" max="100" step="0.01" placeholder="0.00">
+                                    @error('tax_rate')
+                                        <div class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
+                                    <div class="form-help">Applied in POS when this group's items are sold</div>
+                                </div>
                             </div>
 
                             <!-- Display & POS Settings Section -->

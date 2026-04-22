@@ -181,6 +181,63 @@
         text-transform: uppercase;
     }
 
+    .action-menu {
+        position: relative;
+        display: inline-block;
+    }
+
+    .action-toggle {
+        padding: 9px 14px;
+        border-radius: 8px;
+        border: none;
+        background: #243b53;
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .action-dropdown {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 180px;
+        background: #fff;
+        border: 1px solid #d9e2ec;
+        border-radius: 10px;
+        box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
+        padding: 8px;
+        display: none;
+        z-index: 40;
+    }
+
+    .action-dropdown.is-open {
+        display: block;
+    }
+
+    .action-item {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #1f2937;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    .action-item:hover {
+        background: #f4f7fb;
+    }
+
+    .action-item.danger {
+        color: #c0392b;
+    }
+
     /* Header */
     .header-actions {
         display: flex;
@@ -310,13 +367,18 @@
                     </td>
                     <td>{{ $brand->created_at->format('M d, Y') }}</td>
                     <td>
-                        <a href="{{ route('admin.brands.show', $brand) }}" class="btn btn-primary">View</a>
-                        <a href="{{ route('admin.brands.edit', $brand) }}" class="btn btn-warning">Edit</a>
-                        <form method="POST" action="{{ route('admin.brands.destroy', $brand) }}" style="display: inline;" onsubmit="return confirm('Are you sure you want to delete this brand?')">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn btn-danger">Delete</button>
-                        </form>
+                        <div class="action-menu">
+                            <button type="button" class="action-toggle" data-action-toggle>Actions</button>
+                            <div class="action-dropdown" data-action-dropdown>
+                                <a href="{{ route('admin.brands.show', $brand) }}" class="action-item">View</a>
+                                <a href="{{ route('admin.brands.edit', $brand) }}" class="action-item">Edit</a>
+                                <form method="POST" action="{{ route('admin.brands.destroy', $brand) }}" onsubmit="return confirm('Are you sure you want to delete this brand?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="action-item danger">Delete</button>
+                                </form>
+                            </div>
+                        </div>
                     </td>
                 </tr>
             @empty
@@ -386,6 +448,24 @@
 </div>
 
 <script>
+document.addEventListener('click', function (event) {
+    const toggle = event.target.closest('[data-action-toggle]');
+    const openMenus = document.querySelectorAll('[data-action-dropdown].is-open');
+
+    openMenus.forEach(function (menu) {
+        if (!toggle || !menu.parentElement.contains(toggle)) {
+            menu.classList.remove('is-open');
+        }
+    });
+
+    if (toggle) {
+        const dropdown = toggle.parentElement.querySelector('[data-action-dropdown]');
+        if (dropdown) {
+            dropdown.classList.toggle('is-open');
+        }
+    }
+});
+
 function showDefaultDataModal() {
     document.getElementById('defaultDataModal').style.display = 'flex';
 }

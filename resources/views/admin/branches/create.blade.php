@@ -163,6 +163,47 @@
         </div>
 
         <div class="form-group">
+            <label for="pos_limit">POS Device Limit <span class="required">*</span></label>
+            <input type="number" name="pos_limit" id="pos_limit" class="form-control" value="{{ old('pos_limit', 1) }}" min="1" required>
+            <div class="form-text">This limit applies to this branch only.</div>
+            @error('pos_limit')
+                <div class="text-danger">{{ $message }}</div>
+            @enderror
+        </div>
+
+        <div class="form-group">
+            <label for="receipt_line_1">Receipt Header Line 1</label>
+            <input type="text" name="receipt_line_1" id="receipt_line_1" class="form-control" value="{{ old('receipt_line_1') }}">
+            @error('receipt_line_1')
+                <div class="text-danger">{{ $message }}</div>
+            @enderror
+        </div>
+
+        <div class="form-group">
+            <label for="receipt_line_2">Receipt Header Line 2</label>
+            <input type="text" name="receipt_line_2" id="receipt_line_2" class="form-control" value="{{ old('receipt_line_2') }}">
+            @error('receipt_line_2')
+                <div class="text-danger">{{ $message }}</div>
+            @enderror
+        </div>
+
+        <div class="form-group">
+            <label for="receipt_line_3">Receipt Header Line 3</label>
+            <input type="text" name="receipt_line_3" id="receipt_line_3" class="form-control" value="{{ old('receipt_line_3') }}">
+            @error('receipt_line_3')
+                <div class="text-danger">{{ $message }}</div>
+            @enderror
+        </div>
+
+        <div class="form-group">
+            <label for="receipt_line_4">Receipt Header Line 4</label>
+            <input type="text" name="receipt_line_4" id="receipt_line_4" class="form-control" value="{{ old('receipt_line_4') }}">
+            @error('receipt_line_4')
+                <div class="text-danger">{{ $message }}</div>
+            @enderror
+        </div>
+
+        <div class="form-group">
             <label for="manager_name">Manager Name</label>
             <input type="text" name="manager_name" id="manager_name" class="form-control" value="{{ old('manager_name') }}">
             @error('manager_name')

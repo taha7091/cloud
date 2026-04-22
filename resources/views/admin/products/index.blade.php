@@ -1,4 +1,4 @@
-@extends('layouts.admin')
+﻿@extends('layouts.admin')
 
 @section('title', 'Products Management - ERP System')
 @section('page-title', 'Products Management')
@@ -174,6 +174,7 @@
     <a href="{{ route('admin.products.create') }}" class="btn btn-primary">
         <i class="fas fa-plus"></i> Add New Product
     </a>
+    @include('components.import-action-panel', ['entityKey' => 'products', 'entityLabel' => 'Products'])
 </div>
 
 <form method="GET" action="{{ route('admin.products.index') }}">
@@ -219,6 +220,9 @@
 </form>
 
 <div class="table-container">
+    @php
+        $currencySymbol = $pricingContext['base_currency']->symbol ?? '$';
+    @endphp
     @if($products->count() > 0)
         <table>
             <thead>
@@ -256,8 +260,8 @@
                             <td>{{ $product->sku }}</td>
                             <td>{{ $product->group->division->category->brand->name ?? 'N/A' }}</td>
                             <td>{{ $product->group->name }}</td>
-                            <td>${{ number_format($product->price, 2) }}</td>
-                            <td>${{ number_format($product->cost_price, 2) }}</td>
+                            <td>{{ $currencySymbol }}{{ number_format($product->price_1 ?? $product->price, 2) }}</td>
+                            <td>{{ $currencySymbol }}{{ number_format($product->cost_price ?? 0, 2) }}</td>
                             <td>
                                 {{-- Removed stock quantity display as per requirement --}}
                                 {{--
@@ -303,3 +307,4 @@
     @endif
 </div>
 @endsection
+

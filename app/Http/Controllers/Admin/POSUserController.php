@@ -107,6 +107,7 @@ class POSUserController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
+            'phone' => 'nullable|string|max:30|unique:users,phone',
             'password' => 'required|string|min:6|confirmed',
             'company_id' => 'required|exists:companies,id',
             'branch_id' => 'required|exists:branches,id',
@@ -252,6 +253,7 @@ class POSUserController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $user->id,
+            'phone' => 'nullable|string|max:30|unique:users,phone,' . $user->id,
             'password' => 'nullable|string|min:6|confirmed',
             'company_id' => 'required|exists:companies,id',
             'branch_id' => 'required|exists:branches,id',

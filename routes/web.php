@@ -24,7 +24,9 @@ use App\Http\Controllers\CashierPrivilegeController;
 use App\Http\Controllers\CompanyRoleController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\CloudSalesController;
+use App\Http\Controllers\MacActivationController;
 use App\Http\Controllers\Admin\DiscountController;
+use App\Http\Controllers\Admin\ImportController;
 use App\Http\Controllers\Admin\POSUserController;
 
 
@@ -56,8 +58,15 @@ Route::middleware(['custom.auth'])->group(function () {
 
 
     // Master Admin Only Routes
-    Route::middleware(['master.admin'])->group(function () {
+Route::middleware(['master.admin'])->group(function () {
+        Route::get('/admin/master-dashboard', [\App\Http\Controllers\Admin\MasterDashboardController::class, 'index'])->name('admin.master-dashboard');
         Route::apiResource('companies', CompanyController::class);
+        Route::get('/admin/customer-support-privileges', [\App\Http\Controllers\Admin\CustomerSupportPrivilegeController::class, 'index'])
+            ->name('admin.customer-support-privileges.index');
+        Route::get('/admin/customer-support-privileges/{user}/edit', [\App\Http\Controllers\Admin\CustomerSupportPrivilegeController::class, 'edit'])
+            ->name('admin.customer-support-privileges.edit');
+        Route::put('/admin/customer-support-privileges/{user}', [\App\Http\Controllers\Admin\CustomerSupportPrivilegeController::class, 'update'])
+            ->name('admin.customer-support-privileges.update');
 
         // Sales reset functionality for companies
         Route::delete('/admin/companies/{id}/reset-sales', [AdminController::class, 'resetCompanySales'])->name('companies.reset-sales');
@@ -91,6 +100,8 @@ Route::middleware(['custom.auth'])->group(function () {
         // Sales routes
         Route::get('sales/pos', [\App\Http\Controllers\Admin\SalesController::class, 'pos'])
             ->name('sales.pos');
+        Route::post('sales/pos/sync-all', [\App\Http\Controllers\Admin\CloudSyncController::class, 'syncAll'])
+            ->name('sales.sync-all');
         Route::get('sales/{sale}/receipt', [\App\Http\Controllers\Admin\SalesController::class, 'receipt'])
             ->name('sales.receipt');
 
@@ -105,6 +116,8 @@ Route::middleware(['custom.auth'])->group(function () {
             ->name('cloud-sales.preview');
         Route::post('cloud-sales/process', [CloudSalesController::class, 'processSale'])
             ->name('cloud-sales.process');
+        Route::post('cloud-sales/receipt-settings', [CloudSalesController::class, 'updateReceiptSettings'])
+            ->name('cloud-sales.receipt-settings.update');
         Route::get('cloud-sales/{saleId}/receipt', [CloudSalesController::class, 'receipt'])
             ->name('cloud-sales.receipt');
 
@@ -127,8 +140,14 @@ Route::middleware(['custom.auth'])->group(function () {
             ->name('inventory.report');
 
         // Settings routes
-        Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, 'index'])
+Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, 'index'])
             ->name('settings.index');
+
+        // Profile Settings Route
+        Route::prefix('profile-settings')->name('admin.profile-settings.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Admin\ProfileController::class, 'index'])->name('index');
+            Route::post('/', [\App\Http\Controllers\Admin\ProfileController::class, 'update'])->name('update');
+        });
         Route::post('settings/theme', [\App\Http\Controllers\Admin\SettingsController::class, 'updateTheme'])
             ->name('settings.update-theme');
         Route::post('settings/preferences', [\App\Http\Controllers\Admin\SettingsController::class, 'updatePreferences'])
@@ -192,12 +211,25 @@ Route::middleware(['custom.auth'])->group(function () {
 
         // Discounts Management
         Route::resource('discounts', \App\Http\Controllers\Admin\DiscountController::class);
+        Route::resource('payment-types', \App\Http\Controllers\Admin\PaymentTypeController::class)
+            ->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('currencies', \App\Http\Controllers\Admin\CurrencyController::class)
+            ->only(['index', 'store', 'update', 'destroy']);
+        Route::post('currencies/rates', [\App\Http\Controllers\Admin\CurrencyController::class, 'storeRate'])
+            ->name('currencies.rates.store');
+        Route::put('currencies/rates/{currencyRate}', [\App\Http\Controllers\Admin\CurrencyController::class, 'updateRate'])
+            ->name('currencies.rates.update');
+        Route::delete('currencies/rates/{currencyRate}', [\App\Http\Controllers\Admin\CurrencyController::class, 'destroyRate'])
+            ->name('currencies.rates.destroy');
 
         // Restaurant Tables Management
         Route::resource('restaurant-tables', \App\Http\Controllers\Admin\RestaurantTableController::class);
 
         // Customers Management
         Route::resource('customers', \App\Http\Controllers\Admin\CustomerController::class);
+        // CSV import/download helpers
+        Route::get('import/{entity}/template', [ImportController::class, 'downloadTemplate'])->name('import.template');
+        Route::post('import/{entity}', [ImportController::class, 'import'])->name('import.process');
         Route::resource('customer-groups', \App\Http\Controllers\Admin\CustomerGroupController::class);
 
         // POS Users Management
@@ -341,6 +373,14 @@ Route::middleware(['custom.auth'])->group(function () {
         Route::get('mac-management', function() {
             return view('admin.mac-management.index');
         })->name('mac-management.index');
+        Route::get('mac-management/data', [MacActivationController::class, 'getAllCompaniesWithMacs'])
+            ->name('mac-management.data');
+        Route::post('mac-management/reset-mac', [MacActivationController::class, 'resetMacAddress'])
+            ->name('mac-management.reset-mac');
+        Route::get('mac-management/data', [MacActivationController::class, 'getAllCompaniesWithMacs'])
+            ->name('mac-management.data');
+        Route::post('mac-management/reset-mac', [MacActivationController::class, 'resetMacAddress'])
+            ->name('mac-management.reset-mac');
 
         // Company Change Requests Management
         Route::resource('company-change-requests', \App\Http\Controllers\Admin\CompanyChangeRequestController::class)->only(['index']);
@@ -350,6 +390,7 @@ Route::middleware(['custom.auth'])->group(function () {
         // Company Info Management
         Route::get('company-info', [\App\Http\Controllers\Admin\CompanyInfoController::class, 'index'])->name('company-info.index');
         Route::put('company-info', [\App\Http\Controllers\Admin\CompanyInfoController::class, 'update'])->name('company-info.update');
+        Route::put('company-info/branch', [\App\Http\Controllers\Admin\CompanyInfoController::class, 'updateBranchInfo'])->name('company-info.branch.update');
         Route::post('company-info/request-change', [\App\Http\Controllers\Admin\CompanyInfoController::class, 'requestChange'])->name('company-info.request-change');
         Route::post('company-info/request-data-reset', [\App\Http\Controllers\Admin\CompanyInfoController::class, 'requestDataReset'])->name('company-info.request-data-reset');
 
@@ -379,6 +420,32 @@ Route::middleware(['custom.auth'])->group(function () {
         Route::put('users/{user}', [AdminController::class, 'usersUpdate'])->name('users.update');
         Route::delete('users/{user}', [AdminController::class, 'usersDestroy'])->name('users.destroy');
     });
+
+    // Customer Support Routes (Master Admin + Customer Support + Privileged roles)
+    Route::prefix('admin')->name('admin.')->group(function () {
+        Route::get('customer-calls', [\App\Http\Controllers\Admin\CustomerCallController::class, 'index'])
+            ->name('customer-calls.index');
+        Route::post('customer-calls', [\App\Http\Controllers\Admin\CustomerCallController::class, 'store'])
+            ->name('customer-calls.store');
+        Route::post('customer-calls/change-request', [\App\Http\Controllers\Admin\CustomerCallController::class, 'submitChangeRequest'])
+            ->name('customer-calls.change-request');
+        Route::get('customer-calls/dashboard', [\App\Http\Controllers\Admin\CustomerCallController::class, 'dashboard'])
+            ->name('customer-calls.dashboard');
+    });
+
+    // Read-only master pages accessible to customer support based on configured permissions
+    Route::prefix('admin/customer-support')->name('admin.customer-support-pages.')->group(function () {
+        Route::get('companies', [\App\Http\Controllers\Admin\CustomerSupportPageController::class, 'companies'])->name('companies');
+        Route::get('brands', [\App\Http\Controllers\Admin\CustomerSupportPageController::class, 'brands'])->name('brands');
+        Route::get('branches', [\App\Http\Controllers\Admin\CustomerSupportPageController::class, 'branches'])->name('branches');
+        Route::get('mac-management', [\App\Http\Controllers\Admin\CustomerSupportPageController::class, 'macManagement'])->name('mac-management');
+        Route::get('change-requests', [\App\Http\Controllers\Admin\CustomerSupportPageController::class, 'changeRequests'])->name('change-requests');
+        Route::post('change-requests/{changeRequest}/approve', [\App\Http\Controllers\Admin\CompanyChangeRequestController::class, 'approve'])
+            ->name('change-requests.approve');
+        Route::post('change-requests/{changeRequest}/reject', [\App\Http\Controllers\Admin\CompanyChangeRequestController::class, 'reject'])
+            ->name('change-requests.reject');
+        Route::get('settings', [\App\Http\Controllers\Admin\CustomerSupportPageController::class, 'settings'])->name('settings');
+    });
 });
 
 // Reports routes - Add these to your main web.php file inside the admin prefix group
@@ -391,29 +458,19 @@ Route::prefix('admin')->name('admin.')->middleware(['custom.auth'])->group(funct
         return response()->json(['message' => 'Export functionality coming soon']);
     })->name('reports.sales-by-item.export');
 
-    Route::get('reports/sales-by-category/export/{format}', function($format) {
-        // Future implementation for Excel/PDF export
-        return response()->json(['message' => 'Export functionality coming soon']);
-    })->name('reports.sales-by-category.export');
-
     Route::get('reports/inventory-status/export/{format}', function($format) {
         // Future implementation for Excel/PDF export
         return response()->json(['message' => 'Export functionality coming soon']);
     })->name('reports.inventory-status.export');
-
-    Route::get('reports/profit-analysis/export/{format}', function($format) {
-        // Future implementation for Excel/PDF export
-        return response()->json(['message' => 'Export functionality coming soon']);
-    })->name('reports.profit-analysis.export');
 });
 // Reports routes - Added for dashboard access
 Route::middleware(['custom.auth'])->prefix('admin')->name('admin.')->group(function () {
     // Reports routes
     Route::get('reports', [\App\Http\Controllers\Admin\ReportsController::class, 'index'])->name('reports.index');
+    Route::get('reports/cloud', [\App\Http\Controllers\Admin\ReportsController::class, 'cloudReports'])->name('reports.cloud');
     Route::get('reports/sales-by-item', [\App\Http\Controllers\Admin\ReportsController::class, 'salesByItem'])->name('reports.sales-by-item');
-    Route::get('reports/sales-by-category', [\App\Http\Controllers\Admin\ReportsController::class, 'salesByCategory'])->name('reports.sales-by-category');
+    Route::get('reports/sales-by-department', [\App\Http\Controllers\Admin\ReportsController::class, 'salesByDepartment'])->name('reports.sales-by-department');
     Route::get('reports/inventory-status', [\App\Http\Controllers\Admin\ReportsController::class, 'inventoryStatus'])->name('reports.inventory-status');
-    Route::get('reports/profit-analysis', [\App\Http\Controllers\Admin\ReportsController::class, 'profitAnalysis'])->name('reports.profit-analysis');
 
     // End of Day Reports
     Route::get('reports/end-of-day', [EndOfDayController::class, 'historicalSales'])->name('reports.end-of-day');
@@ -453,9 +510,6 @@ Route::prefix('api/pos')->group(function () {
     Route::post('status', [App\Http\Controllers\PosActivationController::class, 'status']);
     Route::post('heartbeat', [App\Http\Controllers\PosActivationController::class, 'heartbeat']);
     Route::get('device-info', [App\Http\Controllers\PosActivationController::class, 'getDeviceInfo']);
-    Route::post('transfer', [App\Http\Controllers\PosActivationController::class, 'transfer']);
+     Route::post('transfer', [App\Http\Controllers\PosActivationController::class, 'transfer']);
     Route::post('check-fingerprint', [App\Http\Controllers\PosActivationController::class, 'checkFingerprint']);
 });
-Route::get('reports/end-of-day',
-    [\App\Http\Controllers\Admin\EndOfDayController::class, 'historicalSales']
-)->name('reports.end-of-day');

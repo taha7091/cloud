@@ -5,42 +5,48 @@
 @section('content')
 <div class="page-header">
     <h1>MAC Address Management</h1>
-    <p>Manage device MAC addresses for all companies</p>
+    <p>Search for a branch, then reset activated POS devices from the <code>pos_devices</code> table.</p>
 </div>
 
 <div class="content-card">
     <div class="card-header">
-        <h2>Companies with Activated Devices</h2>
-        <button onclick="refreshData()" class="btn btn-primary">
-            <i>🔄</i> Refresh
-        </button>
+        <div>
+            <h2>Branch Search</h2>
+            <p class="card-subtitle">Use branch ID or branch name to load activated POS devices.</p>
+        </div>
+        <div class="search-controls">
+            <input type="text" id="company-search" placeholder="Enter branch ID or branch name">
+            <button onclick="refreshData()" class="btn btn-primary">Search</button>
+        </div>
     </div>
 
     <div id="loading" class="loading-container" style="display: none;">
         <div class="loading-spinner"></div>
-        <p>Loading MAC address data...</p>
+        <p>Loading POS device data...</p>
     </div>
 
     <div id="companies-container">
-        <!-- Companies will be loaded here via JavaScript -->
+        <div class="empty-state">Search for a branch first to load its activated POS devices.</div>
     </div>
 </div>
 
-<!-- Reset MAC Address Modal -->
 <div id="resetMacModal" class="modal" style="display: none;">
     <div class="modal-content">
         <div class="modal-header">
-            <h3>Reset MAC Address</h3>
+            <h3>Reset POS Device MAC Address</h3>
             <span class="close" onclick="closeResetModal()">&times;</span>
         </div>
         <div class="modal-body">
-            <p>Are you sure you want to reset this MAC address?</p>
+            <p>Are you sure you want to reset this POS device MAC address?</p>
             <div class="mac-info">
                 <strong>Company:</strong> <span id="reset-company-name"></span><br>
+                <strong>POS Device ID:</strong> <span id="reset-pos-device-id"></span><br>
+                <strong>Workstation:</strong> <span id="reset-device-name"></span><br>
+                <strong>Branch:</strong> <span id="reset-branch-name"></span><br>
                 <strong>MAC Address:</strong> <span id="reset-mac-address"></span><br>
                 <strong>Activated:</strong> <span id="reset-activated-date"></span>
             </div>
-            <p class="warning">⚠️ This will allow the device to be reactivated on any company.</p>
+            <p class="warning">This resets the selected record from the <code>pos_devices</code> table and allows the device to be activated again.</p>
         </div>
         <div class="modal-footer">
             <button onclick="closeResetModal()" class="btn btn-secondary">Cancel</button>
@@ -83,7 +89,27 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 16px;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.6));
+}
+
+.card-subtitle {
+    margin: 6px 0 0;
+    color: #718096;
+}
+
+.search-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.search-controls input {
+    min-width: 320px;
+    padding: 10px 14px;
+    border: 1px solid #cbd5e0;
+    border-radius: 8px;
+    font-size: 14px;
 }
 
 .company-section {
@@ -102,6 +128,12 @@
     font-size: 18px;
     font-weight: 600;
     color: #2d3748;
+}
+
+.company-meta {
+    font-size: 12px;
+    color: #718096;
+    margin-top: 4px;
 }
 
 .company-status {
@@ -302,7 +334,6 @@
     font-style: italic;
 }
 
-/* Mobile Responsive Styles */
 @media (max-width: 768px) {
     .content-card {
         margin: 10px;
@@ -313,16 +344,14 @@
         padding: 20px 15px;
         flex-direction: column;
         align-items: stretch;
-        gap: 15px;
     }
 
-    .card-header h2 {
-        font-size: 20px;
-        text-align: center;
+    .search-controls {
+        flex-direction: column;
     }
 
-    .card-header .btn {
-        width: 100%;
+    .search-controls input {
+        min-width: 100%;
     }
 
     .company-section {
@@ -346,7 +375,6 @@
 
     .mac-devices {
         grid-template-columns: 1fr;
-        gap: 10px;
     }
 
     .mac-device {
@@ -357,65 +385,15 @@
         position: static;
         width: 100%;
         margin-top: 10px;
-        padding: 8px 12px;
-        font-size: 12px;
-    }
-
-    .mac-address {
-        font-size: 12px;
-        word-break: break-all;
-    }
-
-    .device-info {
-        font-size: 11px;
-    }
-}
-
-@media (max-width: 480px) {
-    .page-header h1 {
-        font-size: 24px;
-    }
-
-    .page-header p {
-        font-size: 14px;
-    }
-
-    .content-card {
-        margin: 5px;
-        border-radius: 12px;
-    }
-
-    .card-header {
-        padding: 15px 10px;
-    }
-
-    .company-section {
-        padding: 10px 15px;
-    }
-
-    .mac-device {
-        padding: 10px;
-    }
-
-    .reset-btn {
-        padding: 6px 10px;
-        font-size: 11px;
     }
 
     .modal-content {
-        width: 95% !important;
-        margin: 5% auto !important;
-    }
-
-    .modal-header,
-    .modal-body,
-    .modal-footer {
-        padding: 15px;
+        width: 95%;
+        margin: 5% auto;
     }
 
     .modal-footer {
         flex-direction: column;
-        gap: 10px;
     }
 
     .modal-footer .btn {
@@ -430,12 +408,20 @@ let currentResetData = null;
 async function refreshData() {
     const loading = document.getElementById('loading');
     const container = document.getElementById('companies-container');
-    
+    const searchInput = document.getElementById('company-search');
+    const searchValue = searchInput.value.trim();
+
+    if (!searchValue) {
+        container.innerHTML = '<div class="empty-state">Search for a branch first to load its activated POS devices.</div>';
+        return;
+    }
+
     loading.style.display = 'block';
     container.innerHTML = '';
 
     try {
-        const response = await fetch('/api/admin/mac-management/all-companies-macs', {
+        const params = new URLSearchParams({ search: searchValue });
+        const response = await fetch(`/admin/mac-management/data?${params.toString()}`, {
             headers: {
                 'X-CSRF-TOKEN': '{{ csrf_token() }}',
                 'Accept': 'application/json',
@@ -449,11 +435,11 @@ async function refreshData() {
         if (data.success) {
             displayCompanies(data.data);
         } else {
-            container.innerHTML = '<div class="empty-state">Failed to load MAC address data</div>';
+            container.innerHTML = '<div class="empty-state">Failed to load POS device data.</div>';
         }
     } catch (error) {
-        console.error('Error loading MAC data:', error);
-        container.innerHTML = '<div class="empty-state">Error loading MAC address data</div>';
+        console.error('Error loading POS device data:', error);
+        container.innerHTML = '<div class="empty-state">Error loading POS device data.</div>';
     } finally {
         loading.style.display = 'none';
     }
@@ -461,24 +447,24 @@ async function refreshData() {
 
 function displayCompanies(companies) {
     const container = document.getElementById('companies-container');
-    
+
     if (companies.length === 0) {
-        container.innerHTML = '<div class="empty-state">No companies with activated devices found</div>';
+        container.innerHTML = '<div class="empty-state">No branches with activated POS devices found for this search.</div>';
         return;
     }
 
     let html = '';
     companies.forEach(company => {
         const statusClass = company.status === 'active' ? 'status-active' : 'status-inactive';
-        
+
         html += `
             <div class="company-section">
                 <div class="company-header">
                     <div>
-                        <div class="company-name">${company.name}</div>
-                        <div style="font-size: 12px; color: #718096; margin-top: 4px;">
-                            ${company.active_device_count}/${company.device_limit} devices
-                            ${company.can_activate_more ? '✅' : '❌'}
+                        <div class="company-name">${company.id} - ${company.name}</div>
+                        <div class="company-meta">
+                            ${company.activated_pos_device_count}/${company.device_limit} active POS devices
+                            ${company.can_activate_more ? 'available slots remain' : 'device limit reached'}
                             (${company.remaining_slots} slots remaining)
                         </div>
                     </div>
@@ -488,20 +474,25 @@ function displayCompanies(companies) {
 
         if (company.activated_mac_addresses.length > 0) {
             html += '<div class="mac-devices">';
-            company.activated_mac_addresses.forEach(mac => {
-                const activatedDate = new Date(mac.activated_at).toLocaleDateString();
-                const lastSeen = mac.last_seen ? new Date(mac.last_seen).toLocaleDateString() : 'Never';
-                
+            company.activated_mac_addresses.forEach(device => {
+                const activatedDate = device.activated_at ? new Date(device.activated_at).toLocaleDateString() : 'Unknown';
+                const lastSeen = device.last_seen ? new Date(device.last_seen).toLocaleDateString() : 'Never';
+                const workstationName = device.device_name || 'N/A';
+                const branchName = device.branch_name || 'Unknown';
+
                 html += `
                     <div class="mac-device">
-                        <button class="reset-btn" onclick="openResetModal('${company.id}', '${company.name}', '${mac.formatted_mac}', '${mac.activated_at}')">
+                        <button class="reset-btn" onclick="openResetModal('${escapeJs(company.name)}', '${device.id}', '${escapeJs(device.formatted_mac || '')}', '${device.activated_at || ''}', '${escapeJs(workstationName)}', '${escapeJs(branchName)}')">
                             Reset
                         </button>
-                        <div class="mac-address">${mac.formatted_mac}</div>
+                        <div class="mac-address">${device.formatted_mac || 'No MAC Address'}</div>
                         <div class="device-info">
+                            <div>POS Device ID: ${device.id}</div>
+                            <div>Workstation: ${workstationName}</div>
+                            <div>Branch: ${branchName}</div>
                             <div>Activated: ${activatedDate}</div>
                             <div>Last Seen: ${lastSeen}</div>
-                            <div>App Version: ${mac.app_version || 'Unknown'}</div>
+                            <div>App Version: ${device.app_version || 'Unknown'}</div>
                         </div>
                     </div>
                 `;
@@ -515,15 +506,24 @@ function displayCompanies(companies) {
     container.innerHTML = html;
 }
 
-function openResetModal(companyId, companyName, macAddress, activatedAt) {
+function escapeJs(value) {
+    return String(value)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;');
+}
+
+function openResetModal(companyName, posDeviceId, macAddress, activatedAt, deviceName, branchName) {
     currentResetData = {
-        companyId: companyId,
-        macAddress: macAddress
+        posDeviceId: posDeviceId
     };
 
     document.getElementById('reset-company-name').textContent = companyName;
-    document.getElementById('reset-mac-address').textContent = macAddress;
-    document.getElementById('reset-activated-date').textContent = new Date(activatedAt).toLocaleString();
+    document.getElementById('reset-pos-device-id').textContent = posDeviceId;
+    document.getElementById('reset-device-name').textContent = deviceName;
+    document.getElementById('reset-branch-name').textContent = branchName;
+    document.getElementById('reset-mac-address').textContent = macAddress || 'N/A';
+    document.getElementById('reset-activated-date').textContent = activatedAt ? new Date(activatedAt).toLocaleString() : 'Unknown';
     document.getElementById('resetMacModal').style.display = 'block';
 }
 
@@ -536,7 +536,7 @@ async function confirmResetMac() {
     if (!currentResetData) return;
 
     try {
-        const response = await fetch('/api/admin/mac-management/reset-mac', {
+        const response = await fetch('/admin/mac-management/reset-mac', {
             method: 'POST',
             headers: {
                 'X-CSRF-TOKEN': '{{ csrf_token() }}',
@@ -546,15 +546,15 @@ async function confirmResetMac() {
             },
             credentials: 'same-origin',
             body: JSON.stringify({
-                company_id: currentResetData.companyId,
-                mac_address: currentResetData.macAddress
+                pos_device_id: currentResetData.posDeviceId,
+                reason: 'Admin reset from MAC Management'
             })
         });
 
         const data = await response.json();
 
         if (data.success) {
-            alert('MAC address reset successfully!');
+            alert('POS device MAC address reset successfully.');
             closeResetModal();
             refreshData();
         } else {
@@ -566,12 +566,15 @@ async function confirmResetMac() {
     }
 }
 
-// Load data when page loads
 document.addEventListener('DOMContentLoaded', function() {
-    refreshData();
+    document.getElementById('company-search').addEventListener('keydown', function(event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            refreshData();
+        }
+    });
 });
 
-// Close modal when clicking outside
 window.onclick = function(event) {
     const modal = document.getElementById('resetMacModal');
     if (event.target === modal) {

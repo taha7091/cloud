@@ -8,15 +8,18 @@ use App\Models\Sale;
 use App\Models\Product;
 use App\Models\Group;
 use App\Models\Branch;
+use App\Models\Currency;
 use App\Models\PosDevice;
 use App\Models\BranchProductStock;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use App\Services\RecipeStockDeductionService;
+use App\Traits\HasCompanyCurrencies;
 
 class SalesController extends Controller
 {
+    use HasCompanyCurrencies;
     /**
      * Display a listing of the resource.
      */
@@ -115,8 +118,18 @@ class SalesController extends Controller
         }
         
         $groups = $groupsQuery->orderBy('sort_order')->orderBy('name')->get();
+
+        $branchesQuery = Branch::where('is_active', true);
+        if (!$user->isMasterAdmin()) {
+            $branchesQuery->where('company_id', $user->company_id);
+        }
+        $branches = $branchesQuery->orderBy('name')->get();
+
+        $selectedBranchId = $user->branch_id ?: $branches->first()?->id;
+        $pricingContext = $this->resolvePricingContext($user, $selectedBranchId);
+        $branchPricingContexts = $this->buildBranchPricingContexts($user, $branches);
         
-        return view('admin.sales.pos', compact('products', 'groups'));
+        return view('admin.sales.pos', compact('products', 'groups', 'branches', 'selectedBranchId', 'pricingContext', 'branchPricingContexts'));
     }
 
     /**
@@ -151,6 +164,63 @@ class SalesController extends Controller
         $sale->load(['branch.company', 'user', 'posDevice', 'saleItems.product', 'payments']);
 
         return view('admin.sales.receipt', compact('sale'));
+    }
+
+    private function buildBranchPricingContexts($user, $branches): array
+    {
+        $contexts = [];
+        foreach ($branches as $branch) {
+            $contexts[$branch->id] = $this->resolvePricingContext($user, $branch->id);
+        }
+        return $contexts;
+    }
+
+    private function resolvePricingContext($user, ?int $branchId = null): array
+    {
+        $companyId = (int) ($user->company_id ?: 0);
+        $branch = null;
+
+        if ($branchId) {
+            $branch = Branch::where('id', $branchId)
+                ->when(!$user->isMasterAdmin(), function ($q) use ($user) {
+                    $q->where('company_id', $user->company_id);
+                })
+                ->first();
+        }
+
+        if (!$branch && $user->branch_id) {
+            $branch = Branch::where('id', $user->branch_id)->first();
+        }
+
+        if (!$branch) {
+            $branch = Branch::where('company_id', $companyId)->orderBy('name')->first();
+        }
+
+        $baseCurrency = Currency::query()
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->where('is_base', true)
+            ->first();
+
+        $secondaryCurrency = null;
+        if ($branch?->secondary_currency) {
+            $secondaryCurrency = Currency::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->where('code', strtoupper($branch->secondary_currency))
+                ->first();
+        }
+
+        $rate = ($baseCurrency && $secondaryCurrency)
+            ? $this->getCurrencyRate($companyId, $secondaryCurrency->id)
+            : null;
+
+        return [
+            'branch' => $branch,
+            'base_currency' => $baseCurrency,
+            'secondary_currency' => $secondaryCurrency,
+            'secondary_rate' => $rate,
+        ];
     }
 
     /**
@@ -455,3 +525,4 @@ class SalesController extends Controller
         }
     }
 }
+

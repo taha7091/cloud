@@ -1,4 +1,4 @@
-@extends('layouts.admin')
+﻿@extends('layouts.admin')
 
 @section('title', 'Customers Management - ERP System')
 @section('page-title', 'Customers')
@@ -238,8 +238,9 @@
 @section('content')
 <div class="header-actions">
     <a href="{{ route('admin.customers.create') }}" class="btn btn-primary">
-        <i style="margin-right: 8px;">＋</i> New Customer
+        <i style="margin-right: 8px;">ï¼‹</i> New Customer
     </a>
+    @include('components.import-action-panel', ['entityKey' => 'customers', 'entityLabel' => 'Customers'])
 </div>
 
 <div class="search-filters">
@@ -541,3 +542,5 @@ window.onclick = function(event) {
 }
 </script>
 @endsection
+
+

@@ -6,11 +6,15 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Product;
 use App\Models\Group;
+use App\Models\Branch;
+use App\Models\Currency;
+use App\Traits\HasCompanyCurrencies;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 
 class ProductController extends Controller
 {
+    use HasCompanyCurrencies;
     /**
      * Display a listing of the resource.
      */
@@ -66,8 +70,9 @@ class ProductController extends Controller
             $groupsQuery->forCurrentUserBrand();
         }
         $groups = $groupsQuery->orderBy('name')->get();
+        $pricingContext = $this->resolvePricingContext($user);
 
-        return view('admin.products.index', compact('products', 'groups'))
+        return view('admin.products.index', compact('products', 'groups', 'pricingContext'))
             ->with($request->only(['group', 'status', 'stock', 'search']));
     }
 
@@ -88,8 +93,9 @@ class ProductController extends Controller
         }
 
         $groups = $query->orderBy('name')->get();
+        $pricingContext = $this->resolvePricingContext($user);
 
-        return view('admin.products.create', compact('groups'));
+        return view('admin.products.create', compact('groups', 'pricingContext'));
     }
 
     /**
@@ -101,7 +107,10 @@ class ProductController extends Controller
             'group_id' => 'required|exists:groups,id',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'price' => 'required|numeric|min:0',
+            'price_1' => 'required|numeric|min:0',
+            'price_2' => 'nullable|numeric|min:0',
+            'price_3' => 'nullable|numeric|min:0',
+            'price_4' => 'nullable|numeric|min:0',
             'cost_price' => 'nullable|numeric|min:0',
             'sku' => 'required|string|max:255|unique:products,sku',
             'barcode' => 'nullable|string|max:255',
@@ -131,6 +140,7 @@ class ProductController extends Controller
             $validated['image_url'] = Storage::url($imagePath);
         }
 
+        $validated = $this->applyPricingPayload($validated, $group->division->category->brand->company_id);
         $validated['is_active'] = $validated['is_active'] ?? true;
         $product = Product::create($validated);
 
@@ -151,8 +161,9 @@ class ProductController extends Controller
         }
 
         $product->load(['group.division.category.brand.company']);
+        $pricingContext = $this->resolvePricingContext($user, $product);
 
-        return view('admin.products.show', compact('product'));
+        return view('admin.products.show', compact('product', 'pricingContext'));
     }
 
     /**
@@ -177,8 +188,9 @@ class ProductController extends Controller
         }
 
         $groups = $query->orderBy('name')->get();
+        $pricingContext = $this->resolvePricingContext($user, $product);
 
-        return view('admin.products.edit', compact('product', 'groups'));
+        return view('admin.products.edit', compact('product', 'groups', 'pricingContext'));
     }
 
     /**
@@ -190,7 +202,6 @@ class ProductController extends Controller
             'group_id' => 'required|exists:groups,id',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'price' => 'required|numeric|min:0',
             'price_1' => 'nullable|numeric|min:0',
             'price_2' => 'nullable|numeric|min:0',
             'price_3' => 'nullable|numeric|min:0',
@@ -205,11 +216,6 @@ class ProductController extends Controller
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
             'is_active' => 'boolean'
         ]);
-
-        // Default price_1 to price if not set
-        if (empty($validated['price_1'])) {
-            $validated['price_1'] = $validated['price'];
-        }
 
         $user = Auth::user();
 
@@ -240,6 +246,7 @@ class ProductController extends Controller
             $validated['image_url'] = Storage::url($imagePath);
         }
 
+        $validated = $this->applyPricingPayload($validated, $group->division->category->brand->company_id);
         $validated['is_active'] = $validated['is_active'] ?? false;
         $product->update($validated);
 
@@ -308,5 +315,91 @@ class ProductController extends Controller
 
         return redirect()->route('admin.products.show', $product)
             ->with('success', 'Stock updated successfully.');
+    }
+
+    private function applyPricingPayload(array $validated, int $companyId): array
+    {
+        $validated['price_1'] = isset($validated['price_1']) ? round((float) $validated['price_1'], 2) : null;
+        $validated['price_2'] = array_key_exists('price_2', $validated) && $validated['price_2'] !== null && $validated['price_2'] !== ''
+            ? round((float) $validated['price_2'], 2)
+            : null;
+        $validated['price_3'] = array_key_exists('price_3', $validated) && $validated['price_3'] !== null && $validated['price_3'] !== ''
+            ? round((float) $validated['price_3'], 2)
+            : null;
+        $validated['price_4'] = array_key_exists('price_4', $validated) && $validated['price_4'] !== null && $validated['price_4'] !== ''
+            ? round((float) $validated['price_4'], 2)
+            : null;
+
+        if (empty($validated['price_1'])) {
+            abort(422, 'Price Mode 1 is required.');
+        }
+
+        // Keep legacy default price in sync with mode 1 until older code paths are removed.
+        $validated['price'] = $validated['price_1'];
+
+        $pricingContext = $this->resolvePricingContext(Auth::user(), null, $companyId);
+        $secondaryCurrency = $pricingContext['secondary_currency'] ?? null;
+
+        $secondaryRate = $secondaryCurrency ? $this->getCurrencyRate($companyId, $secondaryCurrency->id) : null;
+
+        foreach ([1, 2, 3, 4] as $mode) {
+            $baseField = 'price_' . $mode;
+            $secondaryField = 'sp' . $mode;
+            $baseValue = $validated[$baseField] ?? null;
+
+            $validated[$secondaryField] = ($secondaryRate && $baseValue !== null)
+                ? round(((float) $baseValue) * $secondaryRate, 2)
+                : null;
+        }
+
+        return $validated;
+    }
+
+    private function resolvePricingContext($user, ?Product $product = null, ?int $forcedCompanyId = null): array
+    {
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $companyId = (int) ($forcedCompanyId ?: $user->company_id ?: $product?->group?->division?->category?->brand?->company_id);
+
+        $branchQuery = Branch::query()->where('company_id', $companyId);
+
+        if ($selectedBrandId) {
+            $branchQuery->where('brand_id', $selectedBrandId);
+        } elseif ($product?->brand_id) {
+            $branchQuery->where('brand_id', $product->brand_id);
+        }
+
+        $branch = null;
+        if ($user->branch_id) {
+            $branch = (clone $branchQuery)->where('id', $user->branch_id)->first();
+        }
+        if (!$branch) {
+            $branch = $branchQuery->orderBy('name')->first();
+        }
+
+        $baseCurrency = Currency::query()
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->where('is_base', true)
+            ->first();
+
+        $secondaryCurrency = null;
+        if ($branch?->secondary_currency) {
+            $secondaryCurrency = Currency::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->where('code', strtoupper($branch->secondary_currency))
+                ->first();
+        }
+
+        $rate = ($baseCurrency && $secondaryCurrency)
+            ? $this->getCurrencyRate($companyId, $secondaryCurrency->id)
+            : null;
+
+        return [
+            'branch' => $branch,
+            'base_currency' => $baseCurrency,
+            'secondary_currency' => $secondaryCurrency,
+            'secondary_rate' => $rate,
+        ];
     }
 }

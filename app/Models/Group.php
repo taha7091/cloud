@@ -14,6 +14,8 @@ class Group extends Model
         'name',
         'description',
         'is_active',
+        'taxable',
+        'tax_rate',
         'color',
         'icon',
         'sort_order',
@@ -25,6 +27,8 @@ class Group extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'taxable' => 'boolean',
+        'tax_rate' => 'decimal:2',
         'pos_x' => 'integer',
         'pos_y' => 'integer',
         'width' => 'integer',

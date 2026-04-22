@@ -17,7 +17,7 @@ class AuthController extends Controller
     public function showLoginForm()
     {
         if (Auth::check()) {
-            return redirect()->route('layouts.admin');
+            return redirect()->route($this->getPostLoginRoute(Auth::user()));
         }
         
         return view('auth.login');
@@ -37,21 +37,21 @@ class AuthController extends Controller
         // Convert empty string to null for company_id
         $companyId = $request->company_id ?: null;
 
-        // Check if this is master admin login (no company_id needed)
+        // Check if this is global login (no company_id needed): master admin or customer support
         if (!$companyId) {
-            $masterAdmin = User::where('email', $request->email)
-                              ->whereNull('company_id')
-                              ->where('role', 'master_admin')
-                              ->first();
+            $globalUser = User::where('email', $request->email)
+                ->whereNull('company_id')
+                ->whereIn('role', ['master_admin', 'customer_support'])
+                ->first();
 
-            if ($masterAdmin && $this->verifyAndUpgradePassword($masterAdmin, $request->password)) {
-                Auth::login($masterAdmin, $request->filled('remember'));
-                return redirect()->intended(route('layouts.admin'));
+            if ($globalUser && $this->verifyAndUpgradePassword($globalUser, $request->password)) {
+                Auth::login($globalUser, $request->filled('remember'));
+                return redirect()->intended(route($this->getPostLoginRoute($globalUser)));
             }
 
-            // If no master admin found with this email, show error
+            // If no global user found with this email, show error
             return back()->withErrors([
-                'login' => 'Invalid master admin credentials.'
+                'login' => 'Invalid credentials.'
             ])->withInput($request->except('password'));
         }
 
@@ -96,7 +96,7 @@ class AuthController extends Controller
                     'brand_name' => $user->selectedBrand->name ?? 'Unknown'
                 ]);
 
-                return redirect()->intended(route('layouts.admin'));
+                return redirect()->intended(route($this->getPostLoginRoute($user)));
             }
 
             if ($accessibleBrands->count() > 1) {
@@ -114,10 +114,10 @@ class AuthController extends Controller
                     'brand_name' => $brand->name
                 ]);
 
-                return redirect()->intended(route('layouts.admin'));
+                return redirect()->intended(route($this->getPostLoginRoute($user)));
             }
 
-            return redirect()->intended(route('layouts.admin'));
+            return redirect()->intended(route($this->getPostLoginRoute($user)));
         }
 
         return back()->withErrors([
@@ -153,12 +153,12 @@ class AuthController extends Controller
             $brand = $brands->first();
             $user->setSelectedBrand($brand->id);
             session(['selected_brand_id' => $brand->id]);
-            return redirect()->route('layouts.admin');
+            return redirect()->route($this->getPostLoginRoute($user));
         }
 
         // If user has no brands, redirect to dashboard (shouldn't happen in normal flow)
         if ($brands->count() === 0) {
-            return redirect()->route('layouts.admin');
+            return redirect()->route($this->getPostLoginRoute($user));
         }
 
         return view('auth.brand-selection', compact('brands'));
@@ -203,7 +203,7 @@ class AuthController extends Controller
             ]);
         }
 
-        return redirect()->route('layouts.admin');
+        return redirect()->route($this->getPostLoginRoute($user));
     }
 
     /**
@@ -217,17 +217,17 @@ class AuthController extends Controller
             'company_id' => 'nullable|exists:companies,id'
         ]);
 
-        // Check if this is master admin login
-        $masterAdmin = User::where('email', $request->email)
-                          ->whereNull('company_id')
-                          ->where('role', 'master_admin')
-                          ->first();
+        // Check if this is global login (master admin or customer support)
+        $globalUser = User::where('email', $request->email)
+            ->whereNull('company_id')
+            ->whereIn('role', ['master_admin', 'customer_support'])
+            ->first();
 
-        if ($masterAdmin && $this->verifyAndUpgradePassword($masterAdmin, $request->password)) {
-            Auth::login($masterAdmin);
+        if ($globalUser && $this->verifyAndUpgradePassword($globalUser, $request->password)) {
+            Auth::login($globalUser);
             return response()->json([
                 'success' => true,
-                'user' => $masterAdmin,
+                'user' => $globalUser,
                 'token' => $request->session()->token()
             ]);
         }
@@ -361,5 +361,17 @@ class AuthController extends Controller
 
             return false;
         }
+    }
+
+    /**
+     * Resolve the correct landing page for a user after authentication.
+     */
+    private function getPostLoginRoute(User $user): string
+    {
+        if ($user->isMasterAdmin()) {
+            return 'admin.master-dashboard';
+        }
+
+        return 'layouts.admin';
     }
 }

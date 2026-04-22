@@ -182,14 +182,69 @@
     background: white;
     border-bottom: 1px solid #dee2e6;
 }
+
+.sync-toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px;
+    background: #eef4ff;
+    border-bottom: 1px solid #d3def4;
+}
+
+.sync-toolbar .left {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
 </style>
 @endpush
 
 @section('content')
 <div class="container-fluid pos-container">
+    @php
+        $pricingBranch = $pricingContext['branch'] ?? null;
+        $baseCurrency = $pricingContext['base_currency'] ?? null;
+        $secondaryCurrency = $pricingContext['secondary_currency'] ?? null;
+        $secondaryRate = $pricingContext['secondary_rate'] ?? null;
+        $baseCurrencyPrefix = $baseCurrency->symbol ?? $baseCurrency->code ?? '$';
+        $secondaryCurrencyPrefix = $secondaryCurrency->symbol ?? $secondaryCurrency->code ?? '-';
+    @endphp
     <div class="row h-100">
         <!-- Products Panel -->
         <div class="col-md-8 products-panel">
+            <div class="sync-toolbar">
+                <div class="left">
+                    <label for="syncBranchSelect" class="mb-0"><strong>Branch</strong></label>
+                    <select id="syncBranchSelect" class="form-control form-control-sm" style="min-width:220px;">
+                        @foreach(($branches ?? collect()) as $branch)
+                            <option value="{{ $branch->id }}" {{ (int)($selectedBranchId ?? 0) === (int)$branch->id ? 'selected' : '' }}>
+                                {{ $branch->id }} - {{ $branch->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="text-muted small">
+                    <span id="posCurrencyLabel">
+                        Main: <strong>{{ $baseCurrency ? $baseCurrency->code : '-' }}</strong>
+                        ({{ $baseCurrencyPrefix }})
+                    </span>
+                    <span class="mx-2">|</span>
+                    <span id="posRateLabel">
+                        Rate: <strong>{{ $secondaryRate ? number_format((float) $secondaryRate, 6) : 'N/A' }}</strong>
+                    </span>
+                    <span class="mx-2">|</span>
+                    <span id="posSecondaryLabel">
+                        Secondary: <strong>{{ $secondaryCurrency ? $secondaryCurrency->code : '-' }}</strong>
+                        ({{ $secondaryCurrencyPrefix }})
+                    </span>
+                </div>
+                <button class="btn btn-primary btn-sm" id="syncAllFromCloudBtn">
+                    <i class="fas fa-sync-alt"></i> Sync Everything From Cloud
+                </button>
+            </div>
+
             <!-- Search -->
             <div class="search-box">
                 <input type="text" class="form-control" id="productSearch" placeholder="Search products...">
@@ -215,7 +270,8 @@
                          data-product-id="{{ $product->id }}"
                          data-group-id="{{ $product->group_id }}"
                          data-name="{{ strtolower($product->name) }}"
-                         data-sku="{{ strtolower($product->sku) }}">
+                         data-sku="{{ strtolower($product->sku) }}"
+                         data-price="{{ (float) ($product->price_1 ?? $product->price ?? 0) }}">
                         @if($product->image_url)
                             <img src="{{ $product->image_url }}" alt="{{ $product->name }}" class="product-image">
                         @else
@@ -224,7 +280,7 @@
                             </div>
                         @endif
                         <div class="product-name">{{ $product->name }}</div>
-                        <div class="product-price">${{ number_format($product->price, 2) }}</div>
+                        <div class="product-price">{{ $baseCurrencyPrefix }}{{ number_format($product->price_1 ?? $product->price, 2) }}</div>
                         @if($product->isOutOfStock())
                             <small class="text-danger">Out of Stock</small>
                         @elseif($product->isLowStock())
@@ -254,19 +310,19 @@
             <div class="cart-totals">
                 <div class="total-row">
                     <span>Subtotal:</span>
-                    <span id="subtotal">$0.00</span>
+                    <span id="subtotal">{{ $baseCurrencyPrefix }}0.00</span>
                 </div>
                 <div class="total-row">
                     <span>Tax:</span>
-                    <span id="tax">$0.00</span>
+                    <span id="tax">{{ $baseCurrencyPrefix }}0.00</span>
                 </div>
                 <div class="total-row">
                     <span>Discount:</span>
-                    <span id="discount">$0.00</span>
+                    <span id="discount">{{ $baseCurrencyPrefix }}0.00</span>
                 </div>
                 <div class="total-row final">
                     <span>Total:</span>
-                    <span id="total">$0.00</span>
+                    <span id="total">{{ $baseCurrencyPrefix }}0.00</span>
                 </div>
 
                 <div class="mt-3">
@@ -344,6 +400,11 @@
 <script>
 let cart = [];
 let currentPaymentMethod = '';
+let syncPayload = null;
+const branchPricingContexts = @json($branchPricingContexts ?? []);
+let posCurrencySymbol = @json($baseCurrencyPrefix);
+let posSecondarySymbol = @json($secondaryCurrencyPrefix);
+let posSecondaryRate = {{ json_encode((float) ($secondaryRate ?? 0)) }};
 
 $(document).ready(function() {
     // Product search
@@ -379,7 +440,7 @@ $(document).ready(function() {
     $(document).on('click', '.product-card:not(.out-of-stock)', function() {
         const productId = $(this).data('product-id');
         const productName = $(this).find('.product-name').text();
-        const productPrice = parseFloat($(this).find('.product-price').text().replace('$', ''));
+        const productPrice = parseFloat($(this).data('price'));
         
         addToCart(productId, productName, productPrice);
     });
@@ -396,7 +457,7 @@ $(document).ready(function() {
         const total = parseFloat($('#paymentTotal').val()) || 0;
         const received = parseFloat($(this).val()) || 0;
         const change = received - total;
-        $('#changeAmount').val(change >= 0 ? '$' + change.toFixed(2) : '$0.00');
+        $('#changeAmount').val(change >= 0 ? posCurrencySymbol + change.toFixed(2) : posCurrencySymbol + '0.00');
     });
 
     // Process payment
@@ -404,7 +465,7 @@ $(document).ready(function() {
         if (cart.length === 0) return;
         
         const total = calculateTotal();
-        $('#paymentTotal').val('$' + total.toFixed(2));
+        $('#paymentTotal').val(posCurrencySymbol + total.toFixed(2));
         $('#paymentModal').modal('show');
     });
 
@@ -437,6 +498,56 @@ $(document).ready(function() {
             clearCart();
         }
     });
+
+    $('#syncAllFromCloudBtn').on('click', function () {
+        const branchId = $('#syncBranchSelect').val();
+        if (!branchId) {
+            alert('Please select a branch first.');
+            return;
+        }
+
+        const $btn = $(this);
+        const originalHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Syncing...');
+
+        $.ajax({
+            url: '{{ route('admin.sales.sync-all') }}',
+            method: 'POST',
+            data: {
+                _token: '{{ csrf_token() }}',
+                branch_id: branchId,
+                price_mode: 1
+            },
+            success: function (res) {
+                syncPayload = res?.data || null;
+                const c = syncPayload?.counts || {};
+                alert(
+                    'Sync completed for branch #' + branchId + '\n' +
+                    'Products: ' + (c.products ?? 0) + '\n' +
+                    'Departments: ' + (c.departments ?? 0) + '\n' +
+                    'Tables: ' + (c.tables ?? 0) + '\n' +
+                    'Customers: ' + (c.customers ?? 0) + '\n' +
+                    'Screens: ' + (c.screens ?? 0)
+                );
+            },
+            error: function (xhr) {
+                const msg = xhr?.responseJSON?.message || 'Sync failed.';
+                alert(msg);
+            },
+            complete: function () {
+                $btn.prop('disabled', false).html(originalHtml);
+            }
+        });
+    });
+
+    $('#syncBranchSelect').on('change', function () {
+        updatePosCurrencyContext();
+        updateProductPriceLabels();
+        updateCartDisplay();
+    });
+
+    updatePosCurrencyContext();
+    updateProductPriceLabels();
 });
 
 function addToCart(productId, name, price) {
@@ -474,7 +585,7 @@ function updateCartDisplay() {
                 <div class="cart-item">
                     <div class="cart-item-details">
                         <div class="cart-item-name">${item.name}</div>
-                        <div class="cart-item-price">$${item.price.toFixed(2)} each</div>
+                        <div class="cart-item-price">${posCurrencySymbol}${item.price.toFixed(2)} each</div>
                         <div class="quantity-controls">
                             <button class="quantity-btn" onclick="updateQuantity(${index}, -1)">-</button>
                             <input type="number" class="quantity-input" value="${item.quantity}" 
@@ -486,7 +597,7 @@ function updateCartDisplay() {
                         </div>
                     </div>
                     <div class="text-right">
-                        <strong>$${(item.price * item.quantity).toFixed(2)}</strong>
+                        <strong>${posCurrencySymbol}${(item.price * item.quantity).toFixed(2)}</strong>
                     </div>
                 </div>
             `;
@@ -531,15 +642,41 @@ function updateTotals() {
     const discount = 0; // No discount for now
     const total = subtotal + tax - discount;
     
-    $('#subtotal').text('$' + subtotal.toFixed(2));
-    $('#tax').text('$' + tax.toFixed(2));
-    $('#discount').text('$' + discount.toFixed(2));
-    $('#total').text('$' + total.toFixed(2));
+    $('#subtotal').text(posCurrencySymbol + subtotal.toFixed(2));
+    $('#tax').text(posCurrencySymbol + tax.toFixed(2));
+    $('#discount').text(posCurrencySymbol + discount.toFixed(2));
+    $('#total').text(posCurrencySymbol + total.toFixed(2));
 }
 
 function clearCart() {
     cart = [];
     updateCartDisplay();
+}
+
+function updatePosCurrencyContext() {
+    const branchId = $('#syncBranchSelect').val();
+    const context = branchId && branchPricingContexts[branchId] ? branchPricingContexts[branchId] : null;
+
+    const baseCode = context?.base_currency?.code || '-';
+    const baseSymbol = context?.base_currency?.symbol || context?.base_currency?.code || '$';
+    const secondaryCode = context?.secondary_currency?.code || '-';
+    const secondarySymbol = context?.secondary_currency?.symbol || context?.secondary_currency?.code || '-';
+    const rateValue = Number(context?.secondary_rate || 0);
+
+    posCurrencySymbol = baseSymbol;
+    posSecondarySymbol = secondarySymbol;
+    posSecondaryRate = rateValue;
+
+    $('#posCurrencyLabel').html(`Main: <strong>${baseCode}</strong> (${baseSymbol})`);
+    $('#posRateLabel').html(`Rate: <strong>${rateValue > 0 ? rateValue.toFixed(6) : 'N/A'}</strong>`);
+    $('#posSecondaryLabel').html(`Secondary: <strong>${secondaryCode}</strong> (${secondarySymbol})`);
+}
+
+function updateProductPriceLabels() {
+    $('.product-card').each(function () {
+        const price = Number($(this).data('price') || 0);
+        $(this).find('.product-price').text(`${posCurrencySymbol}${price.toFixed(2)}`);
+    });
 }
 </script>
 @endpush

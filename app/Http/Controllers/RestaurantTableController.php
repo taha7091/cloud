@@ -14,10 +14,20 @@ class RestaurantTableController extends Controller
     public function getForPOS(Request $request): JsonResponse
     {
         $request->validate([
-            'branch_id' => 'required|integer|exists:branches,id',
+            'branch_id' => 'nullable|integer|exists:branches,id',
         ]);
 
-        $tables = RestaurantTable::where('branch_id', $request->branch_id)
+        $user = auth()->user();
+        $branchId = $request->branch_id ?: $user?->branch_id;
+
+        if (!$branchId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Branch is required to load tables.',
+            ], 422);
+        }
+
+        $tables = RestaurantTable::where('branch_id', $branchId)
             ->active()
             ->ordered()
             ->get()
@@ -157,4 +167,3 @@ class RestaurantTableController extends Controller
         ]);
     }
 }
-

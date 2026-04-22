@@ -11,6 +11,9 @@ use App\Models\SaleItem;
 use App\Models\Product;
 use App\Models\User;
 use Carbon\Carbon;
+use App\Models\CloudSale;
+use App\Models\Branch;
+use App\Models\PosDevice;
 
 class EndOfDayController extends Controller
 {
@@ -101,10 +104,24 @@ class EndOfDayController extends Controller
 
         try {
             // 1. Verify all sales are properly recorded
-            $sales = Sale::whereDate('sale_date', $date)
-                        ->where('branch_id', $user->branch_id)
-                        ->with(['saleItems', 'payments'])
-                        ->get();
+        // Get sales for today - flexible branch filtering for POS
+        $salesQuery = Sale::whereDate('sale_date', $date)
+                         ->with(['saleItems', 'payments', 'branch', 'posDevice']);
+        
+        // If user has branch_id, prioritize their branch but also include POS device branches
+        if ($user->branch_id) {
+            $userBranches = Branch::where('company_id', $user->company_id)
+                                 ->where('id', $user->branch_id)
+                                 ->pluck('id');
+            $posDeviceBranches = PosDevice::whereHas('branch', function($q) use ($user) {
+                $q->where('company_id', $user->company_id);
+            })->pluck('branch_id');
+            
+            $allowedBranches = $userBranches->merge($posDeviceBranches)->unique();
+            $salesQuery->whereIn('branch_id', $allowedBranches);
+        }
+        
+        $sales = $salesQuery->get();
 
             // 2. Update inventory levels based on sales
             foreach ($sales as $sale) {
@@ -139,6 +156,49 @@ class EndOfDayController extends Controller
                 }
             }
 
+            $cloudSalesSynced = 0;
+            foreach ($sales as $sale) {
+                $brandId = $sale->branch?->brand_id;
+                $cloudSale = CloudSale::updateOrCreate(
+                    ['sale_number' => $sale->sale_number],
+                    [
+                        'pos_device_id' => $sale->pos_device_id,
+                        'branch_id' => $sale->branch_id,
+                        'user_id' => $sale->user_id,
+                        'customer_id' => $sale->customer_id,
+                        'subtotal' => $sale->subtotal,
+                        'tax_amount' => $sale->tax_amount,
+                        'discount_amount' => $sale->discount_amount,
+                        'total_amount' => $sale->total_amount,
+                        'payment_method' => $sale->payment_method,
+                        'is_credit_sale' => $sale->is_credit_sale,
+                        'payment_status' => $sale->payment_status,
+                        'sale_date' => $sale->sale_date,
+                        'notes' => $sale->notes,
+                        'brand_id' => $brandId
+                    ]
+                );
+
+                $cloudSale->cloudSaleItems()->delete();
+
+                $itemsPayload = $sale->saleItems->map(function ($item) use ($brandId) {
+                    return [
+                        'product_id' => $item->product_id,
+                        'quantity' => $item->quantity,
+                        'unit_price' => $item->unit_price,
+                        'discount_amount' => $item->discount_amount,
+                        'total_amount' => $item->total_price,
+                        'brand_id' => $brandId
+                    ];
+                })->toArray();
+
+                if (!empty($itemsPayload)) {
+                    $cloudSale->cloudSaleItems()->createMany($itemsPayload);
+                }
+
+                $cloudSalesSynced++;
+            }
+
             DB::commit();
 
             return response()->json([
@@ -146,6 +206,7 @@ class EndOfDayController extends Controller
                 'message' => 'Data successfully synced to cloud',
                 'data' => [
                     'synced_sales' => $sales->count(),
+                    'cloud_sales_synced' => $cloudSalesSynced,
                     'total_amount' => $sales->sum('total_amount'),
                     'sync_time' => now()->toISOString(),
                     'should_restart_pos' => true
@@ -168,17 +229,7 @@ class EndOfDayController extends Controller
     public function getHistoricalSales(Request $request)
     {
         $user = $request->user();
-
-        // Get sales data from cloud_sales table for the user's company/branch
-        $query = \DB::table('cloud_sales')
-            ->selectRaw('
-                DATE(sale_date) as date,
-                COUNT(*) as total_sales,
-                SUM(total_amount) as total_amount,
-                SUM((SELECT COALESCE(SUM(quantity), 0) FROM cloud_sale_items WHERE cloud_sale_items.cloud_sale_id = cloud_sales.id)) as total_items_sold,
-                AVG(total_amount) as average_sale
-            ')
-            ->where('branch_id', $user->branch_id);
+        $query = $this->buildHistoricalSalesQuery($user);
 
         // Apply date filters
         if ($request->has('start_date') && $request->has('end_date')) {
@@ -188,31 +239,8 @@ class EndOfDayController extends Controller
             $query->where('sale_date', '>=', now()->subDays($days));
         }
 
-        $salesData = $query
-            ->groupBy('date')
-            ->orderBy('date', 'desc')
-            ->get();
-
-        // Get payment methods for each day
-        $historicalSales = $salesData->map(function ($day) use ($user) {
-            $paymentMethods = \DB::table('cloud_sales')
-                ->selectRaw('payment_method, SUM(total_amount) as amount')
-                ->where('branch_id', $user->branch_id)
-                ->whereDate('sale_date', $day->date)
-                ->groupBy('payment_method')
-                ->pluck('amount', 'payment_method')
-                ->toArray();
-
-            return [
-                'date' => $day->date,
-                'total_sales' => (int) $day->total_sales,
-                'total_amount' => (float) $day->total_amount,
-                'total_items_sold' => (int) $day->total_items_sold,
-                'average_sale' => (float) $day->average_sale,
-                'payment_methods' => $paymentMethods,
-                'sales' => [] // Individual sales can be added later if needed
-            ];
-        });
+        $sales = $query->get();
+        $historicalSales = $this->formatHistoricalSales($sales, true);
 
         return response()->json([
             'success' => true,
@@ -232,21 +260,7 @@ class EndOfDayController extends Controller
         $startDate = $request->get('start_date');
         $endDate = $request->get('end_date');
 
-        // Build query for historical sales
-        $query = \DB::table('cloud_sales')
-            ->selectRaw('
-                DATE(sale_date) as date,
-                COUNT(*) as total_sales,
-                SUM(total_amount) as total_amount,
-                SUM((SELECT COALESCE(SUM(quantity), 0) FROM cloud_sale_items WHERE cloud_sale_items.cloud_sale_id = cloud_sales.id)) as total_items_sold,
-                AVG(total_amount) as average_sale
-            ')
-            ->where('branch_id', $user->branch_id);
-
-        // Apply branch filter if user has branch restriction
-        if ($user->branch_id) {
-            $query->where('branch_id', $user->branch_id);
-        }
+        $query = $this->buildHistoricalSalesQuery($user);
 
         // Apply date filters
         if ($startDate && $endDate) {
@@ -255,32 +269,65 @@ class EndOfDayController extends Controller
             $query->where('sale_date', '>=', now()->subDays((int) $days));
         }
 
-        $salesData = $query
-            ->groupBy('date')
-            ->orderBy('date', 'desc')
-            ->get();
-
-        // Get payment methods for each day
-        $historicalSales = $salesData->map(function ($day) use ($user) {
-            $paymentMethods = \DB::table('cloud_sales')
-                ->selectRaw('payment_method, SUM(total_amount) as amount')
-                ->where('branch_id', $user->branch_id)
-                ->whereDate('sale_date', $day->date)
-                ->groupBy('payment_method')
-                ->pluck('amount', 'payment_method')
-                ->toArray();
-
-            return [
-                'date' => $day->date,
-                'total_sales' => (int) $day->total_sales,
-                'total_amount' => (float) $day->total_amount,
-                'total_items_sold' => (int) $day->total_items_sold,
-                'average_sale' => (float) $day->average_sale,
-                'payment_methods' => $paymentMethods,
-            ];
-        });
+        $sales = $query->get();
+        $historicalSales = $this->formatHistoricalSales($sales);
 
         return view('admin.reports.end-of-day', compact('historicalSales', 'days', 'startDate', 'endDate'));
+    }
+
+    private function buildHistoricalSalesQuery($user)
+    {
+        $query = Sale::query()
+            ->with(['saleItems:id,sale_id,quantity'])
+            ->orderBy('sale_date', 'desc');
+
+        if ($user->company_id) {
+            $query->whereHas('branch', function ($q) use ($user) {
+                $q->where('company_id', $user->company_id);
+            });
+        }
+
+        if ($user->branch_id) {
+            $query->where('branch_id', $user->branch_id);
+        }
+
+        return $query;
+    }
+
+    private function formatHistoricalSales($sales, $includeSales = false)
+    {
+        return $sales
+            ->groupBy(function ($sale) {
+                return Carbon::parse($sale->sale_date)->toDateString();
+            })
+            ->map(function ($daySales, $date) use ($includeSales) {
+                $dayTotalAmount = (float) $daySales->sum('total_amount');
+                $paymentMethods = $daySales
+                    ->groupBy('payment_method')
+                    ->map(function ($salesByMethod) {
+                        return (float) $salesByMethod->sum('total_amount');
+                    })
+                    ->toArray();
+
+                $payload = [
+                    'date' => $date,
+                    'total_sales' => $daySales->count(),
+                    'total_amount' => $dayTotalAmount,
+                    'total_items_sold' => $daySales->sum(function ($sale) {
+                        return $sale->saleItems->sum('quantity');
+                    }),
+                    'average_sale' => $daySales->count() > 0 ? $dayTotalAmount / $daySales->count() : 0,
+                    'payment_methods' => $paymentMethods,
+                ];
+
+                if ($includeSales) {
+                    $payload['sales'] = [];
+                }
+
+                return $payload;
+            })
+            ->sortByDesc('date')
+            ->values();
     }
 
     /**

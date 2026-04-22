@@ -157,7 +157,7 @@
                 <label>Grid Columns</label>
                 <select id="grid_columns" name="grid_columns" class="form-control">
                     @for($i=4; $i<=10; $i++)
-                        <option value="{{ $i }}" {{ $i==6?'selected':'' }}>{{ $i }} columns</option>
+                        <option value="{{ $i }}" {{ $i==5?'selected':'' }}>{{ $i }} columns</option>
                     @endfor
                 </select>
             </div>

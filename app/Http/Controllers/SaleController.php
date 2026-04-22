@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Product;
+use App\Models\Customer;
 use App\Models\PosDevice;
 use App\Models\Payment;
 use App\Models\User;
@@ -74,6 +75,9 @@ class SaleController extends Controller
         $validated = $request->validate([
             'pos_device_id' => 'required|exists:pos_devices,id',
             'branch_id' => 'nullable|exists:branches,id',
+            'pos_receipt_number' => 'nullable|string|max:50',
+            'order_type' => 'nullable|string',
+            'table_id' => 'nullable|integer',
             'tax_amount' => 'nullable|numeric|min:0',
             'discount_amount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string',
@@ -83,7 +87,7 @@ class SaleController extends Controller
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.discount_amount' => 'nullable|numeric|min:0',
             'payments' => 'nullable|array',
-            'payments.*.method' => 'required|in:cash,card,bank,wallet',
+            'payments.*.method' => 'required|in:cash,card,bank,wallet,credit',
             'payments.*.amount' => 'required|numeric|min:0'
         ]);
 
@@ -103,17 +107,28 @@ class SaleController extends Controller
         DB::beginTransaction();
 
         try {
-            // Generate sale number
-            $saleNumber = 'SALE-' . date('Ymd') . '-' . str_pad(Sale::whereDate('created_at', today())->count() + 1, 4, '0', STR_PAD_LEFT);
+            $posReceiptNumber = $this->normalizeReceiptNumber($request->input('pos_receipt_number'));
+            $saleNumber = $this->generateSaleNumber(
+                $posReceiptNumber,
+                $validated['order_type'] ?? null,
+                $request->payment_status ?? null,
+                $validated['table_id'] ?? null
+            );
+            \Log::info('SaleController store - POS Receipt Debug', [
+                'pos_receipt' => $posReceiptNumber,
+                'sale_number' => $saleNumber
+            ]);
 
             // Create sale
             $sale = Sale::create([
                 'sale_number' => $saleNumber,
+                'pos_receipt_number' => $posReceiptNumber,
                 'pos_device_id' => $validated['pos_device_id'],
                 'branch_id' => $validated['branch_id'],
                 'user_id' => $user->id,
                 'tax_amount' => $validated['tax_amount'] ?? 0,
                 'discount_amount' => $validated['discount_amount'] ?? 0,
+'is_credit_sale' => ($validated['payment_method'] ?? 'cash') === 'credit',
                 'sale_date' => now(),
                 'notes' => $validated['notes'] ?? null,
                 'payment_status' => 'pending'
@@ -221,7 +236,8 @@ class SaleController extends Controller
     {
         $validated = $request->validate([
             'notes' => 'nullable|string',
-            'payment_status' => 'sometimes|in:pending,partial,completed,refunded'
+            'payment_status' => 'sometimes|in:pending,partial,completed,refunded',
+            'order_type' => 'nullable|string'
         ]);
 
         $user = Auth::user();
@@ -232,6 +248,13 @@ class SaleController extends Controller
                 'success' => false,
                 'message' => 'Access denied.'
             ], 403);
+        }
+
+        // Update refund with REFUND prefix if becoming refunded
+        if (isset($validated['payment_status']) && $validated['payment_status'] === 'refunded' && $sale->payment_status !== 'refunded') {
+            $refundReceipt = $this->generateRefundReceiptNumber();
+            $sale->sale_number = $refundReceipt;
+            $sale->pos_receipt_number = $refundReceipt;
         }
 
         $sale->update($validated);
@@ -284,6 +307,9 @@ class SaleController extends Controller
             'sales' => 'required|array|min:1',
             'sales.*.local_id' => 'required|string',
             'sales.*.branch_id' => 'required|exists:branches,id',
+            'sales.*.pos_receipt_number' => 'nullable|string|max:50',
+            'sales.*.order_type' => 'nullable|string',
+            'sales.*.table_id' => 'nullable|integer',
             'sales.*.tax_amount' => 'nullable|numeric|min:0',
             'sales.*.discount_amount' => 'nullable|numeric|min:0',
             'sales.*.sale_date' => 'required|date',
@@ -294,7 +320,7 @@ class SaleController extends Controller
             'sales.*.items.*.unit_price' => 'required|numeric|min:0',
             'sales.*.items.*.discount_amount' => 'nullable|numeric|min:0',
             'sales.*.payments' => 'nullable|array',
-            'sales.*.payments.*.method' => 'required|in:cash,card,bank,wallet',
+            'sales.*.payments.*.method' => 'required|in:cash,card,bank,wallet,credit',
             'sales.*.payments.*.amount' => 'required|numeric|min:0'
         ]);
 
@@ -317,12 +343,22 @@ class SaleController extends Controller
             DB::beginTransaction();
 
             try {
-                // Generate sale number
-                $saleNumber = 'SALE-' . date('Ymd', strtotime($saleData['sale_date'])) . '-' . str_pad(Sale::whereDate('created_at', $saleData['sale_date'])->count() + 1, 4, '0', STR_PAD_LEFT);
+                $posReceiptNumber = $this->normalizeReceiptNumber($saleData['pos_receipt_number'] ?? null);
+                $saleNumber = $this->generateSaleNumber(
+                    $posReceiptNumber,
+                    $saleData['order_type'] ?? null,
+                    null,
+                    $saleData['table_id'] ?? null
+                );
+                \Log::info('SaleController sync - POS Receipt Debug', [
+                    'local_receipt' => $posReceiptNumber,
+                    'sale_number' => $saleNumber
+                ]);
 
                 // Create sale
                 $sale = Sale::create([
                     'sale_number' => $saleNumber,
+                    'pos_receipt_number' => $posReceiptNumber,
                     'pos_device_id' => $validated['pos_device_id'],
                     'branch_id' => $saleData['branch_id'],
                     'user_id' => $user->id,
@@ -433,31 +469,46 @@ class SaleController extends Controller
      */
     public function storePOSSale(Request $request)
     {
-        // Validate the incoming request
+        \Log::info('POS Sale request received', ['payload' => $request->all()]);
+
+        // More lenient validation for POS
         $validated = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1',
-            'items.*.price' => 'required|numeric|min:0',
-            'items.*.total' => 'required|numeric|min:0',
+            'items.*.unit_price' => 'required|numeric|min:0',
+            'items.*.total_price' => 'required|numeric|min:0',
             'total_amount' => 'required|numeric|min:0',
-            'cashier_id' => 'required|exists:users,id',
-            'payment_method' => 'nullable|string|in:cash,card,bank,wallet',
-            // New department and order type fields
+            'payment_method' => 'nullable|string',
+            'payment_status' => 'nullable|in:pending,partial,completed,paid,refunded',
+            'branch_id' => 'nullable|exists:branches,id',
+            'pos_device_id' => 'nullable|integer',
+            'cashier_id' => 'nullable|exists:users,id',
+            'pos_receipt_number' => 'nullable|string|max:50',
+            'notes' => 'nullable|string',
+            // Optional fields
+            'subtotal' => 'nullable|numeric|min:0',
+            'tax_amount' => 'nullable|numeric|min:0',
+            'discount_amount' => 'nullable|numeric|min:0',
+            'customer_id' => 'nullable|exists:customers,id',
             'department_id' => 'nullable|exists:departments,id',
             'order_type' => 'nullable|string|in:dine-in,takeaway,delivery',
             'table_id' => 'nullable|exists:restaurant_tables,id',
             'price_mode' => 'nullable|integer|min:1|max:4',
-            'customer_id' => 'nullable|exists:customers,id',
             'delivery_address' => 'nullable|string|max:500',
             'delivery_phone' => 'nullable|string|max:50',
+            'is_credit_sale' => 'nullable|boolean',
         ]);
+
+        \Log::info('POS Sale validated', ['validated' => $validated]);
 
         $user = Auth::user();
         $company = $user->company;
+        $requestedPaymentStatus = $validated['payment_status'] ?? 'paid';
+        $isRefund = $requestedPaymentStatus === 'refunded';
 
         // Check POS transaction limits
-        if ($company && $company->enforce_limits) {
+        if ($company && $company->enforce_limits && !$isRefund) {
             // Check per-transaction limit
             if ($company->exceedsTransactionLimit($validated['total_amount'])) {
                 return response()->json([
@@ -506,46 +557,55 @@ class SaleController extends Controller
         DB::beginTransaction();
 
         try {
-            // Get the cashier user to determine the branch
-            $cashier = User::find($validated['cashier_id']);
+// Get cashier_id with fallback to create temp record
+            $cashierId = $validated['cashier_id'] ?? $user->id;
+            $cashierName = $validated['cashier'] ?? 'POS User';
             
-            if (!$cashier) {
-                throw new \Exception("Cashier not found");
+            $cashier = null;
+            if ($cashierId) {
+                $cashier = User::find($cashierId);
             }
 
             // Determine the correct branch inside the authenticated user's company
             $companyId = $user->company_id;
-            $branchId = null;
+            // Use validated branch_id first
+            $branchId = $validated['branch_id'] ?? null;
 
-            // Prefer cashier's branch if it belongs to the same company
-            if (!empty($cashier->branch_id)) {
-                $cashierBranch = Branch::find($cashier->branch_id);
-                if ($cashierBranch && (int) $cashierBranch->company_id === (int) $companyId) {
-                    $branchId = $cashierBranch->id;
-                }
-            }
-
-            // Fallback to authenticated user's branch if valid
-            if (!$branchId && !empty($user->branch_id)) {
-                $userBranch = Branch::find($user->branch_id);
-                if ($userBranch && (int) $userBranch->company_id === (int) $companyId) {
-                    $branchId = $userBranch->id;
-                }
-            }
-
-            // If still not found, pick or create a branch within this company
             if (!$branchId) {
-                $branch = Branch::where('company_id', $companyId)->first();
-                if (!$branch) {
-                    $brand = Brand::where('company_id', $companyId)->first();
-                    $branch = Branch::create([
-                        'name' => 'Default Branch',
-                        'company_id' => $companyId,
-                        'brand_id' => $brand ? $brand->id : null,
-                    ]);
+                $branchId = null;
+
+                // Prefer cashier's branch if it belongs to the same company
+                if (!empty($cashier->branch_id)) {
+                    $cashierBranch = Branch::find($cashier->branch_id);
+                    if ($cashierBranch && (int) $cashierBranch->company_id === (int) $companyId) {
+                        $branchId = $cashierBranch->id;
+                    }
                 }
-                $branchId = $branch->id;
+
+                // Fallback to authenticated user's branch if valid
+                if (!$branchId && !empty($user->branch_id)) {
+                    $userBranch = Branch::find($user->branch_id);
+                    if ($userBranch && (int) $userBranch->company_id === (int) $companyId) {
+                        $branchId = $userBranch->id;
+                    }
+                }
+
+                // If still not found, pick or create a branch within this company
+                if (!$branchId) {
+                    $branch = Branch::where('company_id', $companyId)->first();
+                    if (!$branch) {
+                        $brand = Brand::where('company_id', $companyId)->first();
+                        $branch = Branch::create([
+                            'name' => 'Default Branch',
+                            'company_id' => $companyId,
+                            'brand_id' => $brand ? $brand->id : null,
+                        ]);
+                    }
+                    $branchId = $branch->id;
+                }
             }
+
+            \Log::info('POS Sale branch determined', ['branch_id' => $branchId, 'company_id' => $companyId]);
 
             // Find or create a POS device for this branch
             $posDevice = PosDevice::where('branch_id', $branchId)
@@ -562,15 +622,32 @@ class SaleController extends Controller
                 ]);
             }
 
-            // Generate sale number
-            $saleNumber = 'SALE-' . date('Ymd') . '-' . str_pad(Sale::whereDate('created_at', today())->count() + 1, 4, '0', STR_PAD_LEFT);
+                $posReceiptNumber = $this->normalizeReceiptNumber($validated['pos_receipt_number'] ?? null);
+                $saleNumber = $this->generateSaleNumber(
+                    $posReceiptNumber,
+                    $validated['order_type'] ?? null,
+                    $requestedPaymentStatus,
+                    $validated['table_id'] ?? null
+                );
+                \Log::info('SaleController POS Sale - POS Receipt Debug', [
+                    'pos_receipt' => $posReceiptNumber,
+                    'sale_number' => $saleNumber
+                ]);
+
+            $computedSubtotal = collect($validated['items'])->sum(function ($item) {
+                return (float) ($item['total_price'] ?? 0);
+            });
+            $subtotal = isset($validated['subtotal']) ? (float) $validated['subtotal'] : $computedSubtotal;
+            $discountAmount = isset($validated['discount_amount']) ? (float) $validated['discount_amount'] : 0;
+            $taxAmount = isset($validated['tax_amount']) ? (float) $validated['tax_amount'] : 0;
 
             // Create sale with department and order type fields
             $sale = Sale::create([
                 'sale_number' => $saleNumber,
+                'pos_receipt_number' => $posReceiptNumber,
                 'pos_device_id' => $posDevice->id,
                 'branch_id' => $branchId,
-                'user_id' => $validated['cashier_id'],
+                'user_id' => $cashierId,
                 'customer_id' => $validated['customer_id'] ?? null,
                 'department_id' => $validated['department_id'] ?? null,
                 'order_type' => $validated['order_type'] ?? null,
@@ -578,16 +655,17 @@ class SaleController extends Controller
                 'price_mode' => $validated['price_mode'] ?? 1,
                 'delivery_address' => $validated['delivery_address'] ?? null,
                 'delivery_phone' => $validated['delivery_phone'] ?? null,
-                'subtotal' => $validated['total_amount'],
+                'subtotal' => $subtotal,
                 'total_amount' => $validated['total_amount'],
-                'tax_amount' => 0,
-                'discount_amount' => 0,
+                'tax_amount' => $taxAmount,
+                'discount_amount' => $discountAmount,
                 'sale_date' => now(),
-                'payment_status' => 'paid'
+                'notes' => $validated['notes'] ?? null,
+                'payment_status' => $requestedPaymentStatus
             ]);
 
             // Mark table as occupied if dine-in
-            if ($validated['order_type'] === 'dine-in' && !empty($validated['table_id'])) {
+            if (($validated['order_type'] ?? null) === 'dine-in' && !empty($validated['table_id'])) {
                 \App\Models\RestaurantTable::where('id', $validated['table_id'])->update(['status' => 'occupied']);
             }
 
@@ -602,24 +680,42 @@ class SaleController extends Controller
                     'sale_id' => $sale->id,
                     'product_id' => $item['product_id'],
                     'quantity' => $item['quantity'],
-                    'unit_price' => $item['price'],
-                    'total_price' => $item['total'],
-                    'discount_amount' => 0
+                    'unit_price' => $item['unit_price'],
+                    'total_price' => $item['total_price'],
+                    'discount_amount' => $item['discount_amount'] ?? 0
                 ]);
 
                 // Do not update Product stock; inventory is managed via Inventory Items and recipes.
             }
 
             // Create payment record
+            $normalizedPaymentMethod = $validated['payment_method'] ?? 'cash';
+            if ($normalizedPaymentMethod === 'credit') {
+                // payments.method enum does not include "credit" on older schemas.
+                // Treat credit-card flow as card payment for compatibility.
+                $normalizedPaymentMethod = 'card';
+            }
+
             $sale->payments()->create([
-                'method' => $validated['payment_method'] ?? 'cash',
-                'amount' => $validated['total_amount']
+                'method' => $normalizedPaymentMethod,
+                'amount' => $isRefund ? -abs((float) $validated['total_amount']) : (float) $validated['total_amount']
             ]);
+
+            if (!empty($validated['is_credit_sale']) && !empty($validated['customer_id'])) {
+                $customer = Customer::find($validated['customer_id']);
+                if ($customer) {
+                    $customer->balance += $sale->total_amount;  // CREDIT SALE: ADD to balance (amount owed)
+                    $customer->save();
+                }
+            }
 
             // Deduct inventory when sale is completed/paid
             if (in_array($sale->payment_status, ['completed','paid'])) {
                 app(\App\Services\RecipeStockDeductionService::class)->deductForSale($sale);
                 $this->adjustBranchStockForSale($sale, false);
+            } elseif ($sale->payment_status === 'refunded') {
+                app(\App\Services\RecipeStockDeductionService::class)->restoreForSale($sale);
+                $this->adjustBranchStockForSale($sale, true);
             }
 
             DB::commit();
@@ -821,6 +917,78 @@ class SaleController extends Controller
                 'remaining_transaction_limit' => $company->getRemainingDailyTransactionLimit()
             ]
         ]);
+    }
+
+    /**
+     * Generate sale number - prefer POS receipt_number if valid
+     */
+    private function generateSaleNumber($posReceiptNumber, $orderType = null, $paymentStatus = null, $tableId = null): string
+    {
+        $normalizedReceiptNumber = $this->normalizeReceiptNumber($posReceiptNumber);
+
+        // Use POS receipt number if provided and valid (5+ digits numeric).
+        if ($normalizedReceiptNumber !== null && strlen($normalizedReceiptNumber) >= 5) {
+            return $normalizedReceiptNumber;
+        }
+
+        // Fallback to legacy auto-generation
+        $orderTypePrefix = 'S';
+        if ($orderType) {
+            switch ($orderType) {
+                case 'fast-order': $orderTypePrefix = '10000'; break;
+                case 'dine-in': $orderTypePrefix = '40000'; break;
+                case 'delivery': $orderTypePrefix = '70000'; break;
+            }
+        } elseif ($paymentStatus === 'refunded') {
+            $orderTypePrefix = '900';
+        } else {
+            $orderTypePrefix = 'SALE';
+        }
+
+        $count = Sale::where('sale_number', 'LIKE', $orderTypePrefix . '%')->count();
+        $serialNum = str_pad($count + 1, 6, '0', STR_PAD_LEFT);
+        return $orderTypePrefix . $serialNum;
+    }
+
+    private function normalizeReceiptNumber($receiptNumber): ?string
+    {
+        if ($receiptNumber === null) {
+            return null;
+        }
+
+        $rawReceiptNumber = trim((string) $receiptNumber);
+        if ($rawReceiptNumber === '') {
+            return null;
+        }
+
+        $integerPart = explode('.', $rawReceiptNumber, 2)[0];
+        $digits = preg_replace('/\D/', '', $integerPart);
+        if ($digits === null || $digits === '') {
+            return null;
+        }
+
+        return $digits === '' ? null : $digits;
+    }
+
+    private function generateRefundReceiptNumber(): string
+    {
+        $start = 900000;
+        $latest = Sale::where('sale_number', 'LIKE', '900%')
+            ->orderByDesc('sale_number')
+            ->value('sale_number');
+
+        $next = $start;
+        if ($latest) {
+            $digits = preg_replace('/\D/', '', $latest);
+            if (is_numeric($digits)) {
+                $parsed = (int) $digits;
+                if ($parsed >= $start) {
+                    $next = $parsed + 1;
+                }
+            }
+        }
+
+        return (string) str_pad((string) $next, 6, '0', STR_PAD_LEFT);
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Models\Branch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class PosActivationController extends Controller
 {
@@ -19,6 +20,7 @@ class PosActivationController extends Controller
         $validator = Validator::make($request->all(), [
             'activation_key' => 'required_without:branch_id|string|size:19', // Format: XXXX-XXXX-XXXX-XXXX
             'branch_id' => 'required_without:activation_key|exists:branches,id',
+            'workstation_name' => 'nullable|string|max:100',
             'device_fingerprint' => 'required|string|min:10|max:255',
             'mac_address' => 'required|string|max:17', // MAC address format validation
             'hardware_info' => 'array',
@@ -121,6 +123,12 @@ class PosActivationController extends Controller
                     'message' => 'Company license is invalid or expired'
                 ], 403);
             }
+
+            if ($request->filled('workstation_name')) {
+                $device->device_name = trim($request->workstation_name);
+                $device->save();
+            }
+
             // Activate the device with MAC address
             $device->activateWithMacAddress(
                 $request->device_fingerprint,
@@ -568,6 +576,7 @@ class PosActivationController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'branch_id' => 'required|exists:branches,id',
+            'workstation_name' => 'nullable|string|max:100',
             'device_fingerprint' => 'required|string|min:10|max:255',
             'mac_address' => 'required|string|max:25',
             'hardware_info' => 'array',
@@ -650,10 +659,12 @@ class PosActivationController extends Controller
                 ], 403);
             }
             // Create new device for the branch
+            $deviceSerial = $this->generateUniqueDeviceSerial($request->device_fingerprint);
+            $workstationName = trim((string) $request->workstation_name);
             $device = PosDevice::create([
                 'branch_id' => $branch->id,
-                'device_name' => 'POS Device ' . substr($request->device_fingerprint, 0, 8),
-                'device_serial' => 'SERIAL-' . substr($request->device_fingerprint, 0, 6),
+                'device_name' => $workstationName !== '' ? $workstationName : 'POS Device ' . substr($request->device_fingerprint, 0, 8),
+                'device_serial' => $deviceSerial,
                 'activation_key' => PosDevice::generateActivationKey(),
                 'is_activated' => false,
                 'status' => 'pending'
@@ -813,6 +824,22 @@ class PosActivationController extends Controller
                 'message' => 'Error fetching branch devices: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Generate a unique device serial from fingerprint.
+     */
+    private function generateUniqueDeviceSerial(string $fingerprint): string
+    {
+        $base = 'SERIAL-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $fingerprint), 0, 10));
+        $serial = $base;
+
+        // Retry with random suffix if the base serial already exists.
+        while (PosDevice::where('device_serial', $serial)->exists()) {
+            $serial = $base . '-' . strtoupper(Str::random(4));
+        }
+
+        return $serial;
     }
 }
 

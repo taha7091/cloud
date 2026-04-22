@@ -201,6 +201,9 @@ body {
 
 
 @section('content')
+@php
+    $currencySymbol = $pricingContext['base_currency']->symbol ?? '$';
+@endphp
 <div class="container-fluid">
     <div class="row">
         <div class="col-4">
@@ -240,7 +243,7 @@ body {
                                         <span class="info-box-icon"><i class="fas fa-dollar-sign"></i></span>
                                         <div class="info-box-content">
                                             <span class="info-box-text">Price</span>
-                                            <span class="info-box-number">${{ number_format($product->price, 2) }}</span>
+                                            <span class="info-box-number">{{ $currencySymbol }}{{ number_format($product->price_1 ?? $product->price, 2) }}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -307,11 +310,11 @@ body {
                                     <table class="table table-borderless">
                                         <tr>
                                             <th width="30%">Selling Price:</th>
-                                            <td>${{ number_format($product->price, 2) }}</td>
+                                            <td>{{ $currencySymbol }}{{ number_format($product->price_1 ?? $product->price, 2) }}</td>
                                         </tr>
                                         <tr>
                                             <th>Cost Price:</th>
-                                            <td>${{ number_format($product->cost_price, 2) }}</td>
+                                            <td>{{ $currencySymbol }}{{ number_format($product->cost_price ?? 0, 2) }}</td>
                                         </tr>
                                         <tr>
                                             <th>Profit Margin:</th>

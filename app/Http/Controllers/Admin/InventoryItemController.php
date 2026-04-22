@@ -11,13 +11,18 @@ use App\Models\InvGroup;
 use App\Models\InventoryUnit;
 use App\Models\Supplier;
 use App\Models\InventoryLocation;
+use App\Models\Branch;
+use App\Models\Currency;
 use App\Models\Brand;
 use App\Models\Product;
+use App\Traits\HasCompanyCurrencies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class InventoryItemController extends Controller
 {
+    use HasCompanyCurrencies;
+
     public function index(Request $request)
     {
         $user = Auth::user();
@@ -52,7 +57,9 @@ class InventoryItemController extends Controller
             $q->whereHas('division.category.brand', function($qq) use ($user){ $qq->where('company_id',$user->company_id); });
         })->get();
 
-        return view('admin.inventory.items.index', compact('items','brands','categories','divisions','groups'));
+        $pricingContext = $this->resolvePricingContext($user);
+
+        return view('admin.inventory.items.index', compact('items','brands','categories','divisions','groups', 'pricingContext'));
     }
 
     public function create()
@@ -89,13 +96,16 @@ class InventoryItemController extends Controller
                     $q->where('brand_id', $selectedBrandId);
                 }
             })->get();
-        $locations = InventoryLocation::when(!$user->isMasterAdmin(), function($q) use ($user, $selectedBrandId){
+        $locations = InventoryLocation::with('branch')->when(!$user->isMasterAdmin(), function($q) use ($user, $selectedBrandId){
                 $q->where('company_id', $user->company_id);
                 if ($selectedBrandId) {
                     $q->where('brand_id', $selectedBrandId);
                 }
             })->get();
-        return view('admin.inventory.items.create', compact('brands','categories','divisions','groups','units','suppliers','locations'));
+        $pricingContext = $this->resolvePricingContext($user);
+        $locationPricingContexts = $this->buildLocationPricingContexts($user, $locations);
+
+        return view('admin.inventory.items.create', compact('brands','categories','divisions','groups','units','suppliers','locations', 'pricingContext', 'locationPricingContexts'));
     }
 
     public function store(Request $request)
@@ -183,13 +193,16 @@ class InventoryItemController extends Controller
                     $q->where('brand_id', $selectedBrandId);
                 }
             })->get();
-        $locations = InventoryLocation::when(!$user->isMasterAdmin(), function($q) use ($user, $selectedBrandId){
+        $locations = InventoryLocation::with('branch')->when(!$user->isMasterAdmin(), function($q) use ($user, $selectedBrandId){
                 $q->where('company_id', $user->company_id);
                 if ($selectedBrandId) {
                     $q->where('brand_id', $selectedBrandId);
                 }
             })->get();
-        return view('admin.inventory.items.create', compact('item','brands','categories','divisions','groups','units','suppliers','locations'));
+        $pricingContext = $this->resolvePricingContext($user, $item);
+        $locationPricingContexts = $this->buildLocationPricingContexts($user, $locations);
+
+        return view('admin.inventory.items.create', compact('item','brands','categories','divisions','groups','units','suppliers','locations', 'pricingContext', 'locationPricingContexts'));
     }
 
     public function update(Request $request, InventoryItem $inventory_item)
@@ -314,5 +327,72 @@ class InventoryItemController extends Controller
             'inventory_item' => $inventory_item,
             'products' => $products,
         ]);
+    }
+
+    private function buildLocationPricingContexts($user, $locations): array
+    {
+        $contexts = [];
+
+        foreach ($locations as $location) {
+            $contexts[$location->id] = $this->resolvePricingContext($user, null, $location);
+        }
+
+        return $contexts;
+    }
+
+    private function resolvePricingContext($user, ?InventoryItem $item = null, ?InventoryLocation $location = null): array
+    {
+        $selectedBrandId = $location?->brand_id ?: $item?->brand_id ?: ($user->selected_brand_id ?: session('selected_brand_id'));
+        $companyId = (int) ($location?->company_id ?: $item?->company_id ?: $user->company_id);
+
+        $branchQuery = Branch::query()->where('company_id', $companyId);
+
+        if ($selectedBrandId) {
+            $branchQuery->where('brand_id', $selectedBrandId);
+        }
+
+        $branch = null;
+
+        if ($location?->branch_id) {
+            $branch = (clone $branchQuery)->where('id', $location->branch_id)->first();
+        }
+
+        if (!$branch && $item?->branch_id) {
+            $branch = (clone $branchQuery)->where('id', $item->branch_id)->first();
+        }
+
+        if (!$branch && $user->branch_id) {
+            $branch = (clone $branchQuery)->where('id', $user->branch_id)->first();
+        }
+
+        if (!$branch) {
+            $branch = $branchQuery->orderBy('name')->first();
+        }
+
+        $baseCurrency = Currency::query()
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->where('is_base', true)
+            ->first();
+
+        $secondaryCurrency = null;
+        if ($branch?->secondary_currency) {
+            $secondaryCurrency = Currency::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->where('code', strtoupper($branch->secondary_currency))
+                ->first();
+        }
+
+        $rate = ($baseCurrency && $secondaryCurrency)
+            ? $this->getCurrencyRate($companyId, $secondaryCurrency->id)
+            : null;
+
+        return [
+            'branch' => $branch,
+            'base_currency' => $baseCurrency,
+            'secondary_currency' => $secondaryCurrency,
+            'secondary_rate' => $rate,
+        ];
     }
 }

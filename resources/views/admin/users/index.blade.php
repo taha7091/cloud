@@ -48,7 +48,47 @@
         letter-spacing: 0.5px;
     }
     tr:hover { background: #f8f9fa; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .action-menu { position: relative; display: inline-block; }
+    .action-toggle {
+        padding: 8px 14px;
+        border: none;
+        border-radius: 8px;
+        background: #243b53;
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .action-dropdown {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 180px;
+        background: #fff;
+        border: 1px solid #d9e2ec;
+        border-radius: 10px;
+        box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
+        padding: 8px;
+        display: none;
+        z-index: 40;
+    }
+    .action-dropdown.is-open { display: block; }
+    .action-item {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #1f2937;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+    }
+    .action-item:hover { background: #f4f7fb; }
+    .action-item.danger { color: #c0392b; }
     .role-badge {
         padding: 6px 12px;
         border-radius: 8px;
@@ -201,16 +241,19 @@
                     </td>
                     <td>{{ $user->created_at->format('M d, Y') }}</td>
                     <td>
-                        <div class="actions">
-                            <a href="{{ route('admin.users.show', $user) }}" class="btn btn-primary btn-sm">View</a>
-                            <a href="{{ route('admin.users.edit', $user) }}" class="btn btn-warning btn-sm">Edit</a>
-                            @if($user->id !== 1)
-                                <form method="POST" action="{{ route('admin.users.destroy', $user) }}" onsubmit="return confirm('Are you sure you want to delete this user?')">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                                </form>
-                            @endif
+                        <div class="action-menu">
+                            <button type="button" class="action-toggle" data-action-toggle>Actions</button>
+                            <div class="action-dropdown" data-action-dropdown>
+                                <a href="{{ route('admin.users.show', $user) }}" class="action-item">View</a>
+                                <a href="{{ route('admin.users.edit', $user) }}" class="action-item">Edit</a>
+                                @if($user->id !== 1)
+                                    <form method="POST" action="{{ route('admin.users.destroy', $user) }}" onsubmit="return confirm('Are you sure you want to delete this user?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="action-item danger">Delete</button>
+                                    </form>
+                                @endif
+                            </div>
                         </div>
                     </td>
                 </tr>
@@ -261,4 +304,26 @@
     </div>
 </div>
 
+@endsection
+
+@section('scripts')
+<script>
+document.addEventListener('click', function (event) {
+    const toggle = event.target.closest('[data-action-toggle]');
+    const openMenus = document.querySelectorAll('[data-action-dropdown].is-open');
+
+    openMenus.forEach(function (menu) {
+        if (!toggle || !menu.parentElement.contains(toggle)) {
+            menu.classList.remove('is-open');
+        }
+    });
+
+    if (toggle) {
+        const dropdown = toggle.parentElement.querySelector('[data-action-dropdown]');
+        if (dropdown) {
+            dropdown.classList.toggle('is-open');
+        }
+    }
+});
+</script>
 @endsection

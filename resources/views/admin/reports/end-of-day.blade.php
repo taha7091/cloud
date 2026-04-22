@@ -80,7 +80,7 @@
                             <div class="col-md-3">
                                 <div class="small-box bg-success">
                                     <div class="inner">
-                                        <h3>${{ number_format($historicalSales->sum('total_amount'), 2) }}</h3>
+                                        <h3>{{ $baseSymbol }}{{ number_format($historicalSales->sum('total_amount'), 2) }}</h3>
                                         <p>Total Revenue</p>
                                     </div>
                                     <div class="icon">
@@ -102,7 +102,7 @@
                             <div class="col-md-3">
                                 <div class="small-box bg-danger">
                                     <div class="inner">
-                                        <h3>${{ number_format($historicalSales->avg('average_sale'), 2) }}</h3>
+                                        <h3>{{ $baseSymbol }}{{ number_format($historicalSales->avg('average_sale'), 2) }}</h3>
                                         <p>Average Sale</p>
                                     </div>
                                     <div class="icon">
@@ -145,15 +145,15 @@
                                                     <span class="badge badge-primary">{{ $day['total_sales'] }}</span>
                                                 </td>
                                                 <td>
-                                                    <strong class="text-success">${{ number_format($day['total_amount'], 2) }}</strong>
+                                                    <strong class="text-success">{{ $baseSymbol }}{{ number_format($day['total_amount'], 2) }}</strong>
                                                 </td>
                                                 <td>{{ $day['total_items_sold'] }}</td>
-                                                <td>${{ number_format($day['average_sale'], 2) }}</td>
+                                                <td>{{ $baseSymbol }}{{ number_format($day['average_sale'], 2) }}</td>
                                                 <td>
                                                     @if(count($day['payment_methods']) > 0)
                                                         @foreach($day['payment_methods'] as $method => $amount)
                                                             <span class="badge badge-secondary mr-1">
-                                                                {{ ucfirst($method) }}: ${{ number_format($amount, 2) }}
+                                                                {{ ucfirst($method) }}: {{ $baseSymbol }}{{ number_format($amount, 2) }}
                                                             </span>
                                                         @endforeach
                                                     @else

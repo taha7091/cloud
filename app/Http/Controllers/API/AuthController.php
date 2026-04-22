@@ -4,9 +4,16 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -194,5 +201,220 @@ class AuthController extends Controller
             'message' => 'Token is valid',
             'token_abilities' => $request->user()->currentAccessToken()->abilities
         ]);
+    }
+
+    public function requestPasswordResetCode(Request $request)
+    {
+        if (!Schema::hasTable('password_reset_codes')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Password reset is not ready yet. Please run the latest database migrations.',
+            ], 503);
+        }
+
+        $validated = $request->validate([
+            'identifier' => 'required|string|max:255',
+            'delivery_method' => 'required|in:email,whatsapp',
+            'company_id' => 'nullable|exists:companies,id',
+        ]);
+
+        $user = $this->findUserForPasswordReset($validated['identifier'], $validated['company_id'] ?? null);
+
+        if (!$user) {
+            return $this->genericResetCodeResponse($validated['delivery_method']);
+        }
+
+        if ($validated['delivery_method'] === 'email' && empty($user->email)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account does not have an email address configured.',
+            ], 422);
+        }
+
+        if ($validated['delivery_method'] === 'whatsapp' && empty($user->phone)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account does not have a WhatsApp phone number configured.',
+            ], 422);
+        }
+
+        $plainCode = (string) random_int(100000, 999999);
+        $expiresAt = now()->addMinutes(10);
+        $destination = $validated['delivery_method'] === 'email' ? $user->email : $user->phone;
+
+        DB::table('password_reset_codes')
+            ->where('user_id', $user->id)
+            ->whereNull('used_at')
+            ->delete();
+
+        DB::table('password_reset_codes')->insert([
+            'user_id' => $user->id,
+            'delivery_method' => $validated['delivery_method'],
+            'destination' => $destination,
+            'code_hash' => Hash::make($plainCode),
+            'expires_at' => $expiresAt,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        if ($validated['delivery_method'] === 'email') {
+            $this->sendResetCodeByEmail($user->email, $user->name, $plainCode, $expiresAt);
+        } else {
+            $this->sendResetCodeByWhatsApp($user->phone, $plainCode, $expiresAt);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'If the account exists and supports the selected delivery method, a reset code has been sent.',
+            'delivery_method' => $validated['delivery_method'],
+            'masked_destination' => $this->maskDestination($destination, $validated['delivery_method']),
+            'expires_in_minutes' => 10,
+        ]);
+    }
+
+    public function resetPasswordWithCode(Request $request)
+    {
+        if (!Schema::hasTable('password_reset_codes')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Password reset is not ready yet. Please run the latest database migrations.',
+            ], 503);
+        }
+
+        $validated = $request->validate([
+            'identifier' => 'required|string|max:255',
+            'code' => 'required|string|size:6',
+            'password' => 'required|string|min:6|confirmed',
+            'company_id' => 'nullable|exists:companies,id',
+        ]);
+
+        $user = $this->findUserForPasswordReset($validated['identifier'], $validated['company_id'] ?? null);
+
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid or expired reset code.',
+            ], 422);
+        }
+
+        $resetEntry = DB::table('password_reset_codes')
+            ->where('user_id', $user->id)
+            ->whereNull('used_at')
+            ->where('expires_at', '>', now())
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$resetEntry || !Hash::check($validated['code'], $resetEntry->code_hash)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid or expired reset code.',
+            ], 422);
+        }
+
+        $user->forceFill([
+            'password' => $validated['password'],
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        DB::table('password_reset_codes')
+            ->where('id', $resetEntry->id)
+            ->update([
+                'used_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        $user->tokens()->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password reset successful. You can now sign in with your new password.',
+        ]);
+    }
+
+    private function findUserForPasswordReset(string $identifier, ?int $companyId = null): ?User
+    {
+        $query = User::query();
+        $hasPhoneColumn = Schema::hasColumn('users', 'phone');
+
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        }
+
+        return $query
+            ->where(function ($innerQuery) use ($identifier, $hasPhoneColumn) {
+                $innerQuery->where('email', $identifier);
+
+                if ($hasPhoneColumn) {
+                    $innerQuery->orWhere('phone', $identifier);
+                }
+            })
+            ->first();
+    }
+
+    private function genericResetCodeResponse(string $deliveryMethod)
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'If the account exists and supports the selected delivery method, a reset code has been sent.',
+            'delivery_method' => $deliveryMethod,
+            'expires_in_minutes' => 10,
+        ]);
+    }
+
+    private function sendResetCodeByEmail(string $email, string $name, string $code, Carbon $expiresAt): void
+    {
+        $subject = 'ERP POS password reset code';
+        $body = "Hello {$name},\n\nYour ERP POS password reset code is {$code}.\nThis code expires at {$expiresAt->format('Y-m-d H:i')}.\n\nIf you did not request this, please ignore this message.";
+
+        Mail::raw($body, function ($message) use ($email, $subject) {
+            $message->to($email)->subject($subject);
+        });
+    }
+
+    private function sendResetCodeByWhatsApp(string $phone, string $code, Carbon $expiresAt): void
+    {
+        if (!config('services.whatsapp.enabled')) {
+            Log::info('WhatsApp delivery skipped because integration is disabled.', [
+                'phone' => $phone,
+                'code' => $code,
+            ]);
+            return;
+        }
+
+        $apiUrl = config('services.whatsapp.api_url');
+        $token = config('services.whatsapp.token');
+
+        if (!$apiUrl || !$token) {
+            Log::warning('WhatsApp delivery is enabled but missing API configuration.');
+            return;
+        }
+
+        Http::withToken($token)
+            ->acceptJson()
+            ->post($apiUrl, [
+                'to' => $phone,
+                'from' => config('services.whatsapp.from'),
+                'channel' => 'whatsapp',
+                'message' => "Your ERP POS password reset code is {$code}. It expires at {$expiresAt->format('Y-m-d H:i')}.",
+            ])
+            ->throw();
+    }
+
+    private function maskDestination(string $destination, string $deliveryMethod): string
+    {
+        if ($deliveryMethod === 'email') {
+            [$localPart, $domain] = array_pad(explode('@', $destination, 2), 2, '');
+            $maskedLocal = strlen($localPart) <= 2
+                ? str_repeat('*', max(strlen($localPart), 1))
+                : substr($localPart, 0, 2) . str_repeat('*', max(strlen($localPart) - 2, 1));
+
+            return $domain ? "{$maskedLocal}@{$domain}" : $maskedLocal;
+        }
+
+        if (strlen($destination) <= 4) {
+            return str_repeat('*', strlen($destination));
+        }
+
+        return str_repeat('*', max(strlen($destination) - 4, 1)) . substr($destination, -4);
     }
 }

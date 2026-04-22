@@ -182,6 +182,8 @@
                 <th>Division</th>
                 <th>Category</th>
                 <th>Products</th>
+                <th>Taxable</th>
+                <th>Tax Rate</th>
                 <th>Status</th>
                 <th>Sort Order</th>
                 <th>Actions</th>
@@ -196,7 +198,7 @@
 
             @forelse($groupedGroups as $brandName => $brandGroups)
                 <tr class="brand-header">
-                    <td colspan="8" style="background: #f8f9fa; font-weight: bold; color: #2d3748; padding: 15px;">
+                    <td colspan="10" style="background: #f8f9fa; font-weight: bold; color: #2d3748; padding: 15px;">
                         {{ $brandName }}
                     </td>
                 </tr>
@@ -212,6 +214,8 @@
                         <td>{{ $group->division->name ?? 'N/A' }}</td>
                         <td>{{ $group->division->category->name ?? 'N/A' }}</td>
                         <td>{{ $group->products->count() }}</td>
+                        <td>{{ $group->taxable ? 'Yes' : 'No' }}</td>
+                        <td>{{ number_format((float)($group->tax_rate ?? 0), 2) }}%</td>
                         <td>
                             <span class="status-badge {{ $group->is_active ? 'status-active' : 'status-inactive' }}">
                                 {{ $group->is_active ? 'Active' : 'Inactive' }}
@@ -226,7 +230,7 @@
                 @endforeach
             @empty
                 <tr>
-                    <td colspan="8" style="text-align:center; color:#718096;">No groups found.</td>
+                    <td colspan="10" style="text-align:center; color:#718096;">No groups found.</td>
                 </tr>
             @endforelse
         </tbody>

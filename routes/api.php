@@ -22,12 +22,14 @@ use App\Http\Controllers\POSLimitController;
 use App\Http\Controllers\MacActivationController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentTypeController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PosActivationController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\RestaurantTableController;
 use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\ServerClientController;
+use App\Http\Controllers\API\CloudSyncController as APICloudSyncController;
 
 // CORS Preflight requests
 Route::options('{any}', function() {
@@ -58,6 +60,22 @@ Route::get('/branches/{id}/devices', [PosActivationController::class, 'getBranch
 
 // POS Device Activation & Management Routes
 Route::prefix('pos')->group(function () {
+    Route::get('/activate-with-branch', function () {
+        return response()->json([
+            'success' => false,
+            'message' => 'Use POST for this endpoint.',
+            'endpoint' => '/api/pos/activate-with-branch',
+            'required_method' => 'POST',
+            'required_fields' => [
+                'branch_id',
+                'activation_key',
+                'workstation_name',
+                'device_fingerprint',
+                'mac_address'
+            ]
+        ], 405);
+    });
+
     Route::post('/activate', [PosActivationController::class, 'activate']);
     Route::post('/activate-with-branch', [PosActivationController::class, 'activateWithBranch']);
     Route::post('/deactivate', [PosActivationController::class, 'deactivate']);
@@ -79,6 +97,8 @@ Route::prefix('mac-activation')->group(function() {
 // Authentication Endpoints
 Route::post('/auth/login', [APIAuthController::class, 'login']);
 Route::post('/auth/pin-login', [APIAuthController::class, 'pinLogin']);
+Route::post('/auth/forgot-password/request-code', [APIAuthController::class, 'requestPasswordResetCode']);
+Route::post('/auth/forgot-password/reset', [APIAuthController::class, 'resetPasswordWithCode']);
 
 // =====================================================================================
 // PROTECTED API ENDPOINTS (Authentication Required - use Sanctum token)
@@ -94,10 +114,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/products', [ProductController::class, 'getInventory']);
     Route::post('/branches/{branchId}/regenerate-stock', [ProductController::class, 'regenerateBranchStock']);
     Route::post('/sync/products', [ProductController::class, 'syncProducts']);
-    Route::post('/sales', [SaleController::class, 'storePOSSale']);
+Route::post('/sales', [SaleController::class, 'storePOSSale']);
+// Route::post('/pos/sales', [SaleController::class, 'sync']); // dataSyncService endpoint - REMOVED to restore sync
     Route::post('/sales/batch', [SaleController::class, 'batchSyncSales']);
     Route::get('/sales', [SaleController::class, 'index']);
     Route::post('/pos/check-limits', [SaleController::class, 'checkLimits']);
+    Route::apiResource('payment-types', PaymentTypeController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::get('/screens', [POSLayoutController::class, 'getScreens']);
     Route::get('/end-of-day/sales', [EndOfDayController::class, 'getTodaysSales']);
     Route::get('/end-of-day/low-stock', [EndOfDayController::class, 'getLowStockItems']);
@@ -108,17 +130,23 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // POS Departments API
     Route::prefix('pos')->group(function() {
+        Route::get('/customers/search', [APICustomerController::class, 'searchCustomers']);
         // SYNC endpoints for POS offline mode
+        Route::post('/sync/all', [APICloudSyncController::class, 'syncAll']);
         Route::post('/sync/departments', [DepartmentController::class, 'syncDepartments']);
         
         // POS regular fetch endpoints
         Route::get('/departments', [DepartmentController::class, 'getForPOS']);
+        Route::get('/branch/{id}/receipt-config', [BranchController::class, 'getReceiptConfig']);
         Route::get('/tables', [RestaurantTableController::class, 'getForPOS']);
         Route::put('/tables/{restaurantTable}/status', [RestaurantTableController::class, 'updateStatus']);
         Route::get('/customers', [APICustomerController::class, 'getForPOS']);
         Route::post('/customers/quick-create', [APICustomerController::class, 'quickCreate']);
         Route::get('/customers/groups', [APICustomerController::class, 'getGroups']);
         Route::get('/customers/{customer}', [APICustomerController::class, 'show']);
+        Route::put('/customers/{customer}', [APICustomerController::class, 'update']);
+        Route::delete('/customers/{customer}', [APICustomerController::class, 'destroy']);
+        Route::get('/payment-types', [PaymentTypeController::class, 'indexForPOS']);
     });
 
     // Department CRUD for Admin Panel

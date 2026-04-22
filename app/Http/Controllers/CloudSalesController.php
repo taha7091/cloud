@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Product;
 use App\Models\Customer;
@@ -18,6 +17,7 @@ use App\Models\Group;
 use App\Models\CloudSale;
 use App\Models\CloudSaleItem;
 use App\Models\CustomerPayment;
+use App\Models\CloudConfiguration;
 
 class CloudSalesController extends Controller
 {
@@ -28,6 +28,10 @@ class CloudSalesController extends Controller
     {
         $user = Auth::user();
         $company = $user->company;
+        $receiptConfig = CloudConfiguration::firstOrCreate(
+            ['company_id' => $user->company_id],
+            ['company_name' => $company?->name]
+        );
 
         // Get products for the company
         $products = Product::whereHas('group.division.category.brand', function($query) use ($user) {
@@ -55,7 +59,33 @@ class CloudSalesController extends Controller
         // Get current branch (prefer user's branch, fallback to first company branch)
         $branch = $this->getCurrentBranch($user);
 
-        return view('admin.sales.cloud', compact('products', 'groups', 'customers', 'branch', 'company'));
+        return view('admin.sales.cloud', compact('products', 'groups', 'customers', 'branch', 'company', 'receiptConfig'));
+    }
+
+    /**
+     * Update cloud receipt header settings.
+     */
+    public function updateReceiptSettings(Request $request)
+    {
+        $user = Auth::user();
+        $company = $user->company;
+
+        $validated = $request->validate([
+            'company_name' => 'nullable|string|max:255',
+            'street_address' => 'nullable|string|max:255',
+            'city' => 'nullable|string|max:255',
+            'header_line_1' => 'nullable|string|max:255',
+            'header_line_2' => 'nullable|string|max:255',
+            'header_line_3' => 'nullable|string|max:255',
+        ]);
+
+        CloudConfiguration::updateOrCreate(
+            ['company_id' => $user->company_id],
+            array_merge(['company_name' => $company?->name], $validated)
+        );
+
+        return redirect()->route('admin.cloud-sales.index')
+            ->with('success', 'Cloud receipt header settings updated successfully.');
     }
 
     /**
@@ -590,17 +620,19 @@ class CloudSalesController extends Controller
     {
         $user = Auth::user();
 
-        $sale = Sale::where('id', $saleId)
+        $sale = CloudSale::where('id', $saleId)
                    ->whereHas('branch', function($q) use ($user) {
                        $q->where('company_id', $user->company_id);
                    })
-                   ->with(['saleItems.product', 'customer', 'user', 'branch.company'])
+                   ->with(['cloudSaleItems.product', 'customer', 'user', 'branch.company'])
                    ->first();
 
         if (!$sale) {
             abort(404);
         }
 
-        return view('admin.sales.receipt', compact('sale'));
+        $receiptConfig = CloudConfiguration::where('company_id', $user->company_id)->first();
+
+        return view('admin.sales.receipt', compact('sale', 'receiptConfig'));
     }
 }

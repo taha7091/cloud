@@ -72,19 +72,20 @@ class POSDeviceController extends Controller
         // Check POS device limits
         $branch = Branch::find($validated['branch_id']);
         $company = $branch->company;
-        $deviceLimit = $company->max_devices ?? $company->pos_limit ?? 1;
-        $currentPOSCount = $company->active_device_count; // Uses combined count (PosDevice + MAC addresses)
+        $deviceLimit = $branch->device_limit;
+        $currentPOSCount = $branch->active_device_count;
 
         if ($currentPOSCount >= $deviceLimit) {
             return response()->json([
                 'success' => false,
-                'message' => "❌ DEVICE LIMIT EXCEEDED!\n\nYou have exceeded the registered license limit.\n\nCompany: {$company->name}\nRegistered devices: {$currentPOSCount}/{$deviceLimit}\n\nContact support to upgrade your license or deactivate unused devices.",
+                'message' => "❌ DEVICE LIMIT EXCEEDED!\n\nYou have exceeded the registered branch device limit.\n\nBranch: {$branch->name}\nRegistered devices: {$currentPOSCount}/{$deviceLimit}\n\nContact support to upgrade your branch limit or deactivate unused devices.",
                 'error_type' => 'DEVICE_LIMIT_EXCEEDED',
                 'limit_info' => [
                     'device_limit' => $deviceLimit,
                     'active_devices' => $currentPOSCount,
                     'remaining_slots' => 0,
-                    'company_name' => $company->name
+                    'company_name' => $company->name,
+                    'branch_name' => $branch->name
                 ]
             ], 403);
         }
@@ -239,10 +240,9 @@ class POSDeviceController extends Controller
                 'device' => $posDevice->load('branch.company'),
                 'activation_token' => $activationToken,
                 'company' => $company,
-                'pos_limit' => $company->pos_limit,
-                'current_pos_count' => PosDevice::whereHas('branch', function($q) use ($company) {
-                    $q->where('company_id', $company->id);
-                })->count()
+                'branch' => $posDevice->branch,
+                'pos_limit' => $posDevice->branch->device_limit,
+                'current_pos_count' => $posDevice->branch->active_device_count
             ],
             'message' => 'POS device activated successfully.'
         ]);

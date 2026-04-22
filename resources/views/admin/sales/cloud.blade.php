@@ -48,6 +48,13 @@
     font-size: 18px;
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.section-header-title {
+    display: inline-flex;
+    align-items: center;
     gap: 10px;
 }
 
@@ -916,7 +923,12 @@
         <!-- Products Section -->
         <div class="products-section">
             <div class="section-header">
-                <i class="fas fa-boxes"></i>Products
+                <div class="section-header-title">
+                    <i class="fas fa-boxes"></i>Products
+                </div>
+                <button type="button" class="btn btn-light btn-sm" data-toggle="modal" data-target="#receiptHeaderSettingsModal">
+                    <i class="fas fa-cog"></i> Receipt Header
+                </button>
             </div>
 
             <div class="products-content">
@@ -1080,6 +1092,53 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Receipt Header Settings Modal -->
+<div class="modal fade" id="receiptHeaderSettingsModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="POST" action="{{ route('admin.cloud-sales.receipt-settings.update') }}">
+                @csrf
+                <div class="modal-header">
+                    <h5 class="modal-title">Cloud Receipt Header Settings</h5>
+                    <button type="button" class="close" data-dismiss="modal">
+                        <span>&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="company_name">Company Name</label>
+                        <input type="text" class="form-control" id="company_name" name="company_name" value="{{ old('company_name', $receiptConfig->company_name ?? $company->name) }}">
+                    </div>
+                    <div class="form-group">
+                        <label for="street_address">Street Address</label>
+                        <input type="text" class="form-control" id="street_address" name="street_address" value="{{ old('street_address', $receiptConfig->street_address ?? '') }}">
+                    </div>
+                    <div class="form-group">
+                        <label for="city">City</label>
+                        <input type="text" class="form-control" id="city" name="city" value="{{ old('city', $receiptConfig->city ?? '') }}">
+                    </div>
+                    <div class="form-group">
+                        <label for="header_line_1">Header Line 1</label>
+                        <input type="text" class="form-control" id="header_line_1" name="header_line_1" value="{{ old('header_line_1', $receiptConfig->header_line_1 ?? '') }}">
+                    </div>
+                    <div class="form-group">
+                        <label for="header_line_2">Header Line 2</label>
+                        <input type="text" class="form-control" id="header_line_2" name="header_line_2" value="{{ old('header_line_2', $receiptConfig->header_line_2 ?? '') }}">
+                    </div>
+                    <div class="form-group">
+                        <label for="header_line_3">Header Line 3</label>
+                        <input type="text" class="form-control" id="header_line_3" name="header_line_3" value="{{ old('header_line_3', $receiptConfig->header_line_3 ?? '') }}">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Header</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -1576,6 +1635,9 @@ function processSale() {
                 $('#printReceipt').off('click').on('click', function() {
                     window.open('{{ route("admin.cloud-sales.receipt", ":id") }}'.replace(':id', response.data.sale_id), '_blank');
                 });
+
+                // Auto-open receipt right after finishing the order
+                window.open('{{ route("admin.cloud-sales.receipt", ":id") }}'.replace(':id', response.data.sale_id), '_blank');
             } else {
                 alert('Error: ' + response.message);
             }

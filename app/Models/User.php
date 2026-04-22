@@ -16,8 +16,10 @@ class User extends Authenticatable
         'branch_id',
         'role',
         'company_role_id',
+        'support_permissions',
         'name',
         'email',
+        'phone',
         'password',
         'pin',
         'theme_preference',
@@ -33,6 +35,7 @@ class User extends Authenticatable
 
     protected $casts = [
         'password' => 'hashed',
+        'support_permissions' => 'array',
     ];
 
     public function company()
@@ -79,11 +82,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Check if user is master admin (ID = 1)
+     * Check if user is a master admin.
      */
     public function isMasterAdmin()
     {
-        return $this->id === 1;
+        return $this->role === 'master_admin';
     }
 
     /**
@@ -164,6 +167,57 @@ class User extends Authenticatable
     public function isManager()
     {
         return $this->role === 'manager';
+    }
+
+    /**
+     * Check if user is customer support.
+     */
+    public function isCustomerSupport()
+    {
+        return $this->role === 'customer_support';
+    }
+
+    /**
+     * Default page permissions for customer support users.
+     */
+    public function getDefaultSupportPermissions(): array
+    {
+        return [
+            'customer_calls' => true,
+            'support_dashboard' => true,
+            'companies' => false,
+            'brands' => false,
+            'branches' => false,
+            'mac_management' => false,
+            'change_requests' => false,
+            'settings' => false,
+        ];
+    }
+
+    /**
+     * Return merged support permissions (defaults + stored values).
+     */
+    public function getEffectiveSupportPermissions(): array
+    {
+        $stored = is_array($this->support_permissions) ? $this->support_permissions : [];
+        return array_merge($this->getDefaultSupportPermissions(), $stored);
+    }
+
+    /**
+     * Check one customer support page permission.
+     */
+    public function hasSupportPermission(string $permission): bool
+    {
+        if ($this->isMasterAdmin()) {
+            return true;
+        }
+
+        if (!$this->isCustomerSupport()) {
+            return false;
+        }
+
+        $permissions = $this->getEffectiveSupportPermissions();
+        return (bool) ($permissions[$permission] ?? false);
     }
 
     /**
@@ -254,4 +308,26 @@ class User extends Authenticatable
         return false;
     }
 
+    /**
+     * Check if user can access customer calls page.
+     */
+    public function canAccessCustomerCalls()
+    {
+        return $this->isMasterAdmin()
+            || $this->isAdmin()
+            || $this->hasSupportPermission('customer_calls')
+            || $this->hasPrivilege('can_manage_customer_calls');
+    }
+
+    /**
+     * Check if user can access customer calls dashboard.
+     */
+    public function canAccessCustomerCallDashboard()
+    {
+        return $this->isMasterAdmin()
+            || $this->isAdmin()
+            || $this->hasSupportPermission('support_dashboard')
+            || $this->hasPrivilege('can_view_customer_call_dashboard')
+            || $this->hasPrivilege('can_manage_customer_calls');
+    }
 }

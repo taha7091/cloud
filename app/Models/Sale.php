@@ -21,6 +21,7 @@ class Sale extends Model
         'delivery_address',
         'delivery_phone',
         'sale_number',
+        'pos_receipt_number',
         'subtotal',
         'tax_amount',
         'discount_amount',
@@ -40,6 +41,7 @@ class Sale extends Model
         'sale_date' => 'datetime',
         'is_credit_sale' => 'boolean',
         'price_mode' => 'integer',
+        'pos_receipt_number' => 'string',
     ];
 
     /**

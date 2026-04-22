@@ -11,6 +11,7 @@ class CustomerGroup extends Model
 
     protected $fillable = [
         'company_id',
+        'brand_id',
         'name',
         'description',
         'is_active',
@@ -25,9 +26,32 @@ class CustomerGroup extends Model
         return $this->belongsTo(Company::class);
     }
 
+    public function brand()
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
     public function customers()
     {
         return $this->hasMany(Customer::class);
     }
-}
 
+    /**
+     * Filter groups by the current user's selected brand (fallback to session).
+     */
+    public function scopeForCurrentUserBrand($query)
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return $query;
+        }
+
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+
+        if ($selectedBrandId) {
+            return $query->where('brand_id', $selectedBrandId);
+        }
+
+        return $query->whereRaw('1 = 0');
+    }
+}

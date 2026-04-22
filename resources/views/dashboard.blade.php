@@ -1,343 +1,660 @@
 @extends('layouts.admin')
 
-@section('title', 'Dashboard')
-@section('page-title', 'Dashboard')
+@section('title', 'Sales Dashboard')
+@section('page-title', 'Sales Dashboard')
+
+@php
+    $user = Auth::user();
+    $today = now();
+    $todayLabel = $today->format('l, F j, Y');
+    $isMaster = $user->isMasterAdmin();
+    $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+    $selectedBrand = $user->selectedBrand;
+    $selectedBranchId = request('branch_id');
+
+    if ($isMaster) {
+        $branches = \App\Models\Branch::query()
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->where('brand_id', $selectedBrandId);
+            })
+            ->orderBy('name')
+            ->get(['id', 'name']);
+        $selectedBranchId = $branches->contains('id', (int) $selectedBranchId) ? (int) $selectedBranchId : null;
+
+        $salesBaseQuery = \App\Models\Sale::query()
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->whereHas('branch', function ($branchQuery) use ($selectedBrandId) {
+                    $branchQuery->where('brand_id', $selectedBrandId);
+                });
+            })
+            ->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+                $query->where('branch_id', $selectedBranchId);
+            });
+        $itemsBaseQuery = \App\Models\SaleItem::query()
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->whereHas('sale.branch', function ($branchQuery) use ($selectedBrandId) {
+                    $branchQuery->where('brand_id', $selectedBrandId);
+                });
+            })
+            ->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+                $query->whereHas('sale', function ($saleQuery) use ($selectedBranchId) {
+                    $saleQuery->where('branch_id', $selectedBranchId);
+                });
+            });
+        $recentSales = \App\Models\Sale::with(['branch', 'user'])->latest()->take(8)->get();
+        $recentSales = $recentSales
+            ->when($selectedBrandId, function ($collection) use ($selectedBrandId) {
+                return $collection->filter(fn($sale) => optional($sale->branch)->brand_id == $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($collection) use ($selectedBranchId) {
+                return $collection->filter(fn($sale) => (int) $sale->branch_id === (int) $selectedBranchId);
+            })
+            ->take(8);
+        $topLocations = \App\Models\Branch::select('branches.id', 'branches.name')
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+                $query->where('id', $selectedBranchId);
+            })
+            ->withCount(['sales as sales_count' => function ($query) {
+                $query->whereDate('created_at', today());
+            }])
+            ->withSum(['sales as sales_total' => function ($query) {
+                $query->whereDate('created_at', today());
+            }], 'total_amount')
+            ->orderByDesc('sales_total')
+            ->take(6)
+            ->get();
+        $entityLabel = 'Active Branches';
+        $entityCount = \App\Models\Branch::count();
+        $entitySubtitle = 'selling locations across the platform';
+        $headerBadge = 'Platform sales view';
+        $actions = [
+            ['label' => 'Open Sales', 'route' => route('admin.sales.index'), 'class' => 'primary'],
+            ['label' => 'Cloud Sales', 'route' => route('admin.cloud-sales.index'), 'class' => 'secondary'],
+            ['label' => 'Manage Companies', 'route' => route('admin.companies.index'), 'class' => 'ghost'],
+        ];
+    } else {
+        $companyId = $user->company_id;
+        $branches = \App\Models\Branch::where('company_id', $companyId)
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->where('brand_id', $selectedBrandId);
+            })
+            ->orderBy('name')
+            ->get(['id', 'name']);
+        $selectedBranchId = $branches->contains('id', (int) $selectedBranchId) ? (int) $selectedBranchId : null;
+
+        $salesBaseQuery = \App\Models\Sale::whereHas('branch', function ($query) use ($companyId) {
+            $query->where('company_id', $companyId);
+        })->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+            $query->whereHas('branch', function ($branchQuery) use ($selectedBrandId) {
+                $branchQuery->where('brand_id', $selectedBrandId);
+            });
+        })->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+            $query->where('branch_id', $selectedBranchId);
+        });
+        $itemsBaseQuery = \App\Models\SaleItem::whereHas('sale.branch', function ($query) use ($companyId) {
+            $query->where('company_id', $companyId);
+        })->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+            $query->whereHas('sale.branch', function ($branchQuery) use ($selectedBrandId) {
+                $branchQuery->where('brand_id', $selectedBrandId);
+            });
+        })->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+            $query->whereHas('sale', function ($saleQuery) use ($selectedBranchId) {
+                $saleQuery->where('branch_id', $selectedBranchId);
+            });
+        });
+        $recentSales = \App\Models\Sale::with(['branch', 'user'])
+            ->whereHas('branch', function ($query) use ($companyId) {
+                $query->where('company_id', $companyId);
+            })
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->whereHas('branch', function ($branchQuery) use ($selectedBrandId) {
+                    $branchQuery->where('brand_id', $selectedBrandId);
+                });
+            })
+            ->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+                $query->where('branch_id', $selectedBranchId);
+            })
+            ->latest()
+            ->take(8)
+            ->get();
+        $topLocations = \App\Models\Branch::where('company_id', $companyId)
+            ->when($selectedBrandId, function ($query) use ($selectedBrandId) {
+                $query->where('brand_id', $selectedBrandId);
+            })
+            ->when($selectedBranchId, function ($query) use ($selectedBranchId) {
+                $query->where('id', $selectedBranchId);
+            })
+            ->select('branches.id', 'branches.name')
+            ->withCount(['sales as sales_count' => function ($query) {
+                $query->whereDate('created_at', today());
+            }])
+            ->withSum(['sales as sales_total' => function ($query) {
+                $query->whereDate('created_at', today());
+            }], 'total_amount')
+            ->orderByDesc('sales_total')
+            ->take(6)
+            ->get();
+        $entityLabel = 'Branches';
+        $entityCount = $user->company ? $user->company->branches()->count() : 0;
+        $entitySubtitle = 'store locations connected to this company';
+        $headerBadge = ($user->company->name ?? 'Company') . ' sales view';
+        $actions = [
+            ['label' => 'Open Sales', 'route' => route('admin.sales.index'), 'class' => 'primary'],
+            ['label' => 'POS Screen', 'route' => route('admin.sales.pos'), 'class' => 'secondary'],
+            ['label' => 'Inventory Dashboard', 'route' => route('admin.inventory.dashboard'), 'class' => 'ghost'],
+        ];
+    }
+
+    $todaysSalesCount = (clone $salesBaseQuery)->whereDate('created_at', $today)->count();
+    $todaysRevenue = (clone $salesBaseQuery)->whereDate('created_at', $today)->sum('total_amount');
+    $todaysItemsSold = (clone $itemsBaseQuery)->whereHas('sale', function ($query) use ($today) {
+        $query->whereDate('created_at', $today);
+    })->sum('quantity');
+    $averageSale = $todaysSalesCount > 0 ? $todaysRevenue / $todaysSalesCount : 0;
+    $paymentBreakdown = (clone $salesBaseQuery)
+        ->whereDate('created_at', $today)
+        ->selectRaw("COALESCE(NULLIF(payment_method, ''), 'unknown') as payment_method, SUM(total_amount) as total_amount")
+        ->groupBy('payment_method')
+        ->orderByDesc('total_amount')
+        ->get();
+    $totalPaymentAmount = $paymentBreakdown->sum('total_amount');
+@endphp
 
 @section('content')
-    @if(Auth::user()->isMasterAdmin())
-        <!-- Master Admin Dashboard Content -->
-        <div class="dashboard-cards">
-            <div class="dashboard-card">
-                <div class="card-header">
-                    <div class="card-title">Companies</div>
-                    <div class="card-icon" style="background: linear-gradient(135deg, #007bff, #0056b3);">🏢</div>
-                </div>
-                <div class="card-value">{{ \App\Models\Company::count() }}</div>
-                <div class="card-description">Total Licensed Companies</div>
-                <a href="{{ route('admin.companies.index') }}" class="card-link">Manage Companies →</a>
+    <div class="sales-dashboard-shell">
+        <section class="sales-hero">
+            <div class="sales-hero-main">
+                <div class="sales-kicker">Backoffice Dashboard</div>
+                <h1>Sales Dashboard</h1>
+                <p>{{ $todayLabel }} @if($selectedBrand) / {{ $selectedBrand->name }} @endif</p>
             </div>
-
-            <div class="dashboard-card">
-                <div class="card-header">
-                    <div class="card-title">Brands</div>
-                    <div class="card-icon" style="background: linear-gradient(135deg, #28a745, #1e7e34);">🏷️</div>
-                </div>
-                <div class="card-value">{{ \App\Models\Brand::count() }}</div>
-                <div class="card-description">Total Brands</div>
+            <div class="sales-hero-meta">
+                <span>{{ $headerBadge }}</span>
+                <form action="{{ route('logout') }}" method="POST">
+                    @csrf
+                    <button type="submit" class="sales-logout-button">Logout</button>
+                </form>
             </div>
+        </section>
 
-            <div class="dashboard-card">
-                <div class="card-header">
-                    <div class="card-title">Users</div>
-                    <div class="card-icon" style="background: linear-gradient(135deg, #ffc107, #e0a800);">👥</div>
-                </div>
-                <div class="card-value">{{ \App\Models\User::where('id', '!=', 1)->count() }}</div>
-                <div class="card-description">Total System Users</div>
-                <a href="{{ route('admin.users.index') }}" class="card-link">Manage Users →</a>
-            </div>
-
-            <div class="dashboard-card">
-                <div class="card-header">
-                    <div class="card-title">POS Devices</div>
-                    <div class="card-icon" style="background: linear-gradient(135deg, #dc3545, #c82333);">🖥️</div>
-                </div>
-                <div class="card-value">{{ \App\Models\PosDevice::count() }}</div>
-                <div class="card-description">Active POS Devices</div>
-                <a href="#" class="card-link">Manage Devices →</a>
-            </div>
-        </div>
-
-        <!-- Quick Actions -->
-        <div class="quick-actions">
-            <a href="{{ route('admin.companies.create') }}" class="quick-action-btn btn-primary">
-                + Add New Company
-            </a>
-            <a href="{{ route('admin.brands.create') }}" class="quick-action-btn btn-success">
-                + Add New Brand
-            </a>
-            <a href="{{ route('admin.users.create') }}" class="quick-action-btn btn-warning">
-                + Add New User
-            </a>
-        </div>
-
-        <!-- Recent Activity -->
-        <div class="recent-activity">
-            <div class="activity-header">
-                <h3>Recent Activity</h3>
-            </div>
-            <div class="activity-list">
-                @php
-                    $recentCompanies = \App\Models\Company::latest()->take(5)->get();
-                @endphp
-                @if($recentCompanies->count() > 0)
-                    @foreach($recentCompanies as $company)
-                        <div class="activity-item">
-                            <div class="activity-icon">🏢</div>
-                            <div class="activity-content">
-                                <div class="activity-title">{{ $company->name }} (ID: {{ $company->id }})</div>
-                                <div class="activity-time">Added {{ $company->created_at->diffForHumans() }}</div>
-                            </div>
-                            <div class="activity-status {{ $company->license_expiry > now() ? 'status-active' : 'status-expired' }}">
-                                {{ $company->license_expiry > now() ? 'Active' : 'Expired' }}
-                            </div>
-                        </div>
+        <section class="sales-filter-strip">
+            @if($selectedBrand)
+                <div class="sales-context-pill">Brand: {{ $selectedBrand->name }}</div>
+            @endif
+            <form method="GET" action="{{ route('layouts.admin') }}" class="sales-filter-form">
+                <select name="branch_id" onchange="this.form.submit()">
+                    <option value="">All Branches</option>
+                    @foreach($branches as $branch)
+                        <option value="{{ $branch->id }}" {{ (int) $selectedBranchId === (int) $branch->id ? 'selected' : '' }}>
+                            {{ $branch->name }}
+                        </option>
                     @endforeach
+                </select>
+            </form>
+        </section>
+
+        <section class="sales-stats-grid">
+            <article class="sales-stat-card">
+                <span class="sales-stat-label">Today's Sales</span>
+                <strong>{{ number_format($todaysSalesCount) }}</strong>
+                <small>transactions completed today</small>
+            </article>
+            <article class="sales-stat-card sales-stat-card-highlight">
+                <span class="sales-stat-label">Revenue</span>
+                <strong>${{ number_format($todaysRevenue, 2) }}</strong>
+                <small>gross sales booked today</small>
+            </article>
+            <article class="sales-stat-card">
+                <span class="sales-stat-label">Average Sale</span>
+                <strong>${{ number_format($averageSale, 2) }}</strong>
+                <small>average ticket value</small>
+            </article>
+            <article class="sales-stat-card">
+                <span class="sales-stat-label">Items Sold</span>
+                <strong>{{ number_format($todaysItemsSold) }}</strong>
+                <small>units sold across today's orders</small>
+            </article>
+            <article class="sales-stat-card">
+                <span class="sales-stat-label">{{ $entityLabel }}</span>
+                <strong>{{ number_format($entityCount) }}</strong>
+                <small>{{ $entitySubtitle }}</small>
+            </article>
+        </section>
+
+        <section class="sales-panel-grid">
+            <article class="sales-panel">
+                <div class="sales-panel-head">
+                    <h2>Payment Methods</h2>
+                    <span>Today's split</span>
+                </div>
+                @if($paymentBreakdown->isEmpty())
+                    <div class="sales-empty-state">No payment activity yet for today.</div>
                 @else
-                    <div class="activity-item">
-                        <div class="activity-icon">📝</div>
-                        <div class="activity-content">
-                            <div class="activity-title">No recent activity</div>
-                            <div class="activity-time">Start by adding your first company</div>
-                        </div>
+                    <div class="payment-grid">
+                        @foreach($paymentBreakdown as $payment)
+                            @php
+                                $percentage = $totalPaymentAmount > 0 ? ($payment->total_amount / $totalPaymentAmount) * 100 : 0;
+                            @endphp
+                            <div class="payment-card">
+                                <div class="payment-card-top">
+                                    <span>{{ strtoupper($payment->payment_method) }}</span>
+                                    <strong>${{ number_format($payment->total_amount, 2) }}</strong>
+                                </div>
+                                <div class="payment-bar">
+                                    <span style="width: {{ min(100, $percentage) }}%;"></span>
+                                </div>
+                                <small>{{ number_format($percentage, 1) }}% of today's revenue</small>
+                            </div>
+                        @endforeach
                     </div>
                 @endif
-            </div>
-        </div>
-    @else
-        <!-- Company User Dashboard Content -->
-        <div class="dashboard-cards">
-            <div class="dashboard-card">
-                <div class="card-header">
-                    <div class="card-title">Your Company</div>
-                    <div class="card-icon" style="background: linear-gradient(135deg, #007bff, #0056b3);">🏢</div>
-                </div>
-                <div class="card-value">{{ Auth::user()->company ? Auth::user()->company->name . ' (ID: ' . Auth::user()->company->id . ')' : 'No Company' }}</div>
-                <div class="card-description">
-                    @if(Auth::user()->company)
-                        License: {{ Auth::user()->company->license_expiry > now() ? 'Active' : 'Expired' }}
-                    @else
-                        No company assigned
-                    @endif
-                </div>
-            </div>
+            </article>
 
-            @if(Auth::user()->company)
-                <div class="dashboard-card">
-                    <div class="card-header">
-                        <div class="card-title">Brands</div>
-                        <div class="card-icon" style="background: linear-gradient(135deg, #28a745, #1e7e34);">🏷️</div>
+            <article class="sales-panel">
+                <div class="sales-panel-head">
+                    <h2>Quick Actions</h2>
+                    <span>Common backoffice tasks</span>
+                </div>
+                <div class="sales-actions">
+                    @foreach($actions as $action)
+                        <a href="{{ $action['route'] }}" class="sales-action-button {{ $action['class'] }}">
+                            {{ $action['label'] }}
+                        </a>
+                    @endforeach
+                </div>
+            </article>
+        </section>
+
+        <section class="sales-panel-grid">
+            <article class="sales-panel">
+                <div class="sales-panel-head">
+                    <h2>Recent Transactions</h2>
+                    <span>Latest completed sales</span>
+                </div>
+                @if($recentSales->isEmpty())
+                    <div class="sales-empty-state">No sales found yet.</div>
+                @else
+                    <div class="sales-table-wrap">
+                        <table class="sales-table">
+                            <thead>
+                                <tr>
+                                    <th>Sale</th>
+                                    <th>Branch</th>
+                                    <th>Cashier</th>
+                                    <th>Payment</th>
+                                    <th class="text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($recentSales as $sale)
+                                    <tr>
+                                        <td>
+                                            <strong>{{ $sale->sale_number ?: ('Sale #' . $sale->id) }}</strong>
+                                            <small>{{ optional($sale->created_at)->format('M d, Y h:i A') }}</small>
+                                        </td>
+                                        <td>{{ $sale->branch->name ?? 'Unknown Branch' }}</td>
+                                        <td>{{ $sale->user->name ?? 'Unknown User' }}</td>
+                                        <td>{{ strtoupper($sale->payment_method ?: 'unknown') }}</td>
+                                        <td class="text-right">${{ number_format((float) $sale->total_amount, 2) }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
                     </div>
-                    <div class="card-value">{{ Auth::user()->company->brands->count() }}</div>
-                    <div class="card-description">Company Brands</div>
-                  
-                </div>
+                @endif
+            </article>
 
-                <div class="dashboard-card">
-                    <div class="card-header">
-                        <div class="card-title">Branches</div>
-                        <div class="card-icon" style="background: linear-gradient(135deg, #ffc107, #e0a800);">🏪</div>
+            <article class="sales-panel">
+                <div class="sales-panel-head">
+                    <h2>Top Locations</h2>
+                    <span>Sales performance today</span>
+                </div>
+                @if($topLocations->isEmpty())
+                    <div class="sales-empty-state">No location activity available.</div>
+                @else
+                    <div class="location-list">
+                        @php
+                            $maxLocationTotal = max(1, (float) $topLocations->max('sales_total'));
+                        @endphp
+                        @foreach($topLocations as $location)
+                            @php
+                                $width = ((float) ($location->sales_total ?? 0) / $maxLocationTotal) * 100;
+                            @endphp
+                            <div class="location-row">
+                                <div class="location-row-copy">
+                                    <strong>{{ $location->name }}</strong>
+                                    <small>{{ number_format($location->sales_count ?? 0) }} sales</small>
+                                </div>
+                                <div class="location-row-bar">
+                                    <span style="width: {{ min(100, $width) }}%;"></span>
+                                </div>
+                                <div class="location-row-total">
+                                    ${{ number_format((float) ($location->sales_total ?? 0), 2) }}
+                                </div>
+                            </div>
+                        @endforeach
                     </div>
-                    <div class="card-value">{{ Auth::user()->company->branches->count() }}</div>
-                    <div class="card-description">Store Locations</div>
-                   
-                </div>
-
-                <div class="dashboard-card">
-                    <div class="card-header">
-                        <div class="card-title">POS Devices</div>
-                        <div class="card-icon" style="background: linear-gradient(135deg, #dc3545, #c82333);">🖥️</div>
-                    </div>
-                    <div class="card-value">{{ Auth::user()->company->active_device_count }}</div>
-                    <div class="card-description">Active Devices ({{ Auth::user()->company->active_device_count }}/{{ Auth::user()->company->device_limit }})</div>
-                    <a href="#" class="card-link">View Devices →</a>
-                </div>
-            @endif
-        </div>
-
-        <!-- Company Quick Actions -->
-        <div class="quick-actions">
-          
-            <a href="{{ route('admin.users.create') }}" class="quick-action-btn btn-warning">
-                + Add New User
-            </a>
-            @if(Auth::user()->canManageProducts())
-                <a href="{{ route('admin.products.index') }}" class="quick-action-btn btn-info">
-                    📦 Manage Products
-                </a>
-            @endif
-        </div>
-    @endif
+                @endif
+            </article>
+        </section>
+    </div>
 @endsection
 
 @section('styles')
     <style>
-        /* Dashboard Cards */
-        .dashboard-cards {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 20px;
-            margin-bottom: 30px;
+        .sales-dashboard-shell {
+            background:
+                radial-gradient(circle at top right, rgba(29, 78, 216, 0.18), transparent 28%),
+                linear-gradient(180deg, #08111f 0%, #0f172a 40%, #132238 100%);
+            border-radius: 28px;
+            padding: 28px;
+            color: #e2e8f0;
+            box-shadow: 0 30px 60px rgba(8, 15, 30, 0.22);
         }
 
-        .dashboard-card {
-            background: white;
-            padding: 25px;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            transition: transform 0.3s ease, box-shadow 0.3s ease;
-        }
-
-        .dashboard-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 5px 20px rgba(0,0,0,0.15);
-        }
-
-        .card-header {
+        .sales-hero {
             display: flex;
             justify-content: space-between;
+            gap: 20px;
             align-items: center;
-            margin-bottom: 15px;
+            padding: 10px 6px 26px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+            margin-bottom: 26px;
         }
 
-        .card-title {
-            font-size: 16px;
-            font-weight: 600;
-            color: #666;
+        .sales-kicker {
+            display: inline-flex;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.12em;
+            margin-bottom: 12px;
         }
 
-        .card-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 8px;
+        .sales-hero h1 {
+            margin: 0;
+            font-size: 34px;
+            line-height: 1.05;
+            color: #f8fafc;
+        }
+
+        .sales-hero p,
+        .sales-hero-meta span {
+            margin: 6px 0 0;
+            color: #94a3b8;
+        }
+
+        .sales-hero-meta {
             display: flex;
             align-items: center;
-            justify-content: center;
-            font-size: 18px;
-            color: white;
+            gap: 14px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
         }
 
-        .card-value {
-            font-size: 32px;
-            font-weight: bold;
-            color: #333;
+        .sales-logout-button {
+            border: 0;
+            background: #dc2626;
+            color: #fff;
+            border-radius: 12px;
+            padding: 10px 16px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .sales-stats-grid,
+        .sales-panel-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 18px;
+            margin-bottom: 18px;
+        }
+
+        .sales-filter-strip {
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 18px;
+        }
+
+        .sales-context-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(59, 130, 246, 0.16);
+            color: #dbeafe;
+            font-weight: 600;
+        }
+
+        .sales-filter-form select {
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            background: rgba(15, 23, 42, 0.82);
+            color: #e2e8f0;
+            border-radius: 12px;
+            padding: 10px 12px;
+            min-width: 180px;
+        }
+
+        .sales-panel-grid {
+            grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+        }
+
+        .sales-stat-card,
+        .sales-panel {
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-radius: 22px;
+            padding: 22px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+        }
+
+        .sales-stat-card-highlight {
+            background: linear-gradient(135deg, rgba(4, 120, 87, 0.72), rgba(6, 95, 70, 0.94));
+            border-color: rgba(52, 211, 153, 0.24);
+        }
+
+        .sales-stat-label {
+            display: block;
+            color: #94a3b8;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
             margin-bottom: 10px;
         }
 
-        .card-description {
-            font-size: 14px;
-            color: #666;
-            margin-bottom: 15px;
-        }
-
-        .card-link {
-            color: #007bff;
-            text-decoration: none;
-            font-size: 14px;
-            font-weight: 500;
-        }
-
-        .card-link:hover {
-            text-decoration: underline;
-        }
-
-        /* Quick Actions */
-        .quick-actions {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 30px;
-        }
-
-        .quick-action-btn {
-            padding: 15px 20px;
-            border: none;
-            border-radius: 8px;
-            color: white;
-            text-decoration: none;
-            text-align: center;
-            font-weight: 500;
-            transition: all 0.3s ease;
+        .sales-stat-card strong {
             display: block;
+            font-size: 31px;
+            line-height: 1.1;
+            color: #f8fafc;
+            margin-bottom: 8px;
         }
 
-        .quick-action-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        .sales-stat-card small,
+        .payment-card small,
+        .location-row-copy small,
+        .sales-table td small {
+            color: #94a3b8;
         }
 
-        .btn-primary { background: linear-gradient(135deg, #007bff, #0056b3); }
-        .btn-success { background: linear-gradient(135deg, #28a745, #1e7e34); }
-        .btn-warning { background: linear-gradient(135deg, #ffc107, #e0a800); }
-        .btn-info { background: linear-gradient(135deg, #17a2b8, #138496); }
+        .sales-panel-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 16px;
+            margin-bottom: 18px;
+        }
 
-        /* Recent Activity */
-        .recent-activity {
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        .sales-panel-head h2 {
+            margin: 0;
+            color: #f8fafc;
+            font-size: 22px;
+        }
+
+        .sales-panel-head span {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .payment-grid,
+        .sales-actions {
+            display: grid;
+            gap: 14px;
+        }
+
+        .payment-grid {
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        }
+
+        .payment-card {
+            background: rgba(30, 41, 59, 0.9);
+            border-radius: 18px;
+            padding: 16px;
+            border: 1px solid rgba(148, 163, 184, 0.12);
+        }
+
+        .payment-card-top {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 12px;
+            color: #f8fafc;
+        }
+
+        .payment-bar,
+        .location-row-bar {
+            height: 10px;
+            background: rgba(51, 65, 85, 0.95);
+            border-radius: 999px;
             overflow: hidden;
+            margin-bottom: 10px;
         }
 
-        .activity-header {
-            padding: 20px;
-            background: #f8f9fa;
-            border-bottom: 1px solid #dee2e6;
+        .payment-bar span,
+        .location-row-bar span {
+            display: block;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, #38bdf8, #22c55e);
         }
 
-        .activity-header h3 {
-            font-size: 18px;
-            font-weight: 600;
-            color: #333;
+        .sales-action-button {
+            text-decoration: none;
+            padding: 14px 16px;
+            border-radius: 14px;
+            font-weight: 700;
+            text-align: center;
+            border: 1px solid transparent;
         }
 
-        .activity-list {
-            padding: 20px;
+        .sales-action-button.primary {
+            background: #2563eb;
+            color: #fff;
         }
 
-        .activity-item {
-            display: flex;
-            align-items: center;
-            padding: 15px 0;
-            border-bottom: 1px solid #f1f3f4;
+        .sales-action-button.secondary {
+            background: #0f766e;
+            color: #ecfeff;
         }
 
-        .activity-item:last-child {
-            border-bottom: none;
+        .sales-action-button.ghost {
+            background: rgba(30, 41, 59, 0.9);
+            color: #cbd5e1;
+            border-color: rgba(148, 163, 184, 0.14);
         }
 
-        .activity-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            background: #e9ecef;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-right: 15px;
-            font-size: 16px;
-            color: #666;
+        .sales-table-wrap {
+            overflow-x: auto;
         }
 
-        .activity-content {
-            flex: 1;
+        .sales-table {
+            width: 100%;
+            border-collapse: collapse;
         }
 
-        .activity-title {
-            font-weight: 600;
-            color: #333;
-            margin-bottom: 5px;
+        .sales-table th,
+        .sales-table td {
+            padding: 14px 12px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+            text-align: left;
+            vertical-align: top;
         }
 
-        .activity-time {
+        .sales-table th {
+            color: #94a3b8;
             font-size: 12px;
-            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
         }
 
-        .activity-status {
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 12px;
-            font-weight: 500;
+        .sales-table td {
+            color: #e2e8f0;
         }
 
-        .status-active {
-            background: #d4edda;
-            color: #155724;
+        .text-right {
+            text-align: right !important;
         }
 
-        .status-expired {
-            background: #f8d7da;
-            color: #721c24;
+        .location-list {
+            display: grid;
+            gap: 14px;
+        }
+
+        .location-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1.1fr) minmax(120px, 1fr) auto;
+            gap: 14px;
+            align-items: center;
+        }
+
+        .location-row-copy {
+            display: grid;
+        }
+
+        .location-row-copy strong,
+        .location-row-total {
+            color: #f8fafc;
+        }
+
+        .sales-empty-state {
+            padding: 28px;
+            border-radius: 18px;
+            background: rgba(30, 41, 59, 0.72);
+            color: #94a3b8;
+            text-align: center;
+        }
+
+        @media (max-width: 980px) {
+            .sales-panel-grid,
+            .location-row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .sales-dashboard-shell {
+                padding: 18px;
+                border-radius: 20px;
+            }
+
+            .sales-hero {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .sales-hero-meta {
+                justify-content: flex-start;
+            }
         }
     </style>
 @endsection
