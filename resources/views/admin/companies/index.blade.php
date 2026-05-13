@@ -51,6 +51,14 @@ tr:nth-child(even) {
     color: #16a085;
     font-weight: 600;
 }
+.status-inactive {
+    color: #f59e0b;
+    font-weight: 600;
+}
+.status-suspended {
+    color: #7c3aed;
+    font-weight: 600;
+}
 .status-expired {
     color: #e74c3c;
     font-weight: 600;
@@ -310,16 +318,30 @@ tr:nth-child(even) {
                 </thead>
                 <tbody>
                     @forelse($companies as $company)
+                        @php
+                            $licenseStatus = $company->status ?? 'active';
+                            $isExpired = $company->license_expiry && $company->license_expiry->isPast();
+
+                            if ($licenseStatus === 'suspended') {
+                                $statusLabel = 'Suspended';
+                                $statusClass = 'status-suspended';
+                            } elseif ($licenseStatus === 'inactive') {
+                                $statusLabel = 'Inactive';
+                                $statusClass = 'status-inactive';
+                            } elseif ($isExpired) {
+                                $statusLabel = 'Expired';
+                                $statusClass = 'status-expired';
+                            } else {
+                                $statusLabel = 'Active';
+                                $statusClass = 'status-active';
+                            }
+                        @endphp
                         <tr>
                             <td>{{ $company->id }}</td>
                             <td><strong>{{ $company->name }}</strong></td>
                             <td><code>{{ $company->license_key }}</code></td>
                             <td>
-                                @if($company->license_expiry > now())
-                                    <span class="status-active">Active</span>
-                                @else
-                                    <span class="status-expired">Expired</span>
-                                @endif
+                                <span class="{{ $statusClass }}">{{ $statusLabel }}</span>
                             </td>
                             <td>{{ $company->license_expiry->format('M d, Y') }}</td>
                             <td>{{ $company->pos_limit }}</td>
@@ -365,6 +387,24 @@ tr:nth-child(even) {
         <!-- Mobile Card View -->
         <div class="mobile-card-view">
             @forelse($companies as $company)
+                @php
+                    $licenseStatus = $company->status ?? 'active';
+                    $isExpired = $company->license_expiry && $company->license_expiry->isPast();
+
+                    if ($licenseStatus === 'suspended') {
+                        $statusLabel = 'Suspended';
+                        $statusClass = 'status-suspended';
+                    } elseif ($licenseStatus === 'inactive') {
+                        $statusLabel = 'Inactive';
+                        $statusClass = 'status-inactive';
+                    } elseif ($isExpired) {
+                        $statusLabel = 'Expired';
+                        $statusClass = 'status-expired';
+                    } else {
+                        $statusLabel = 'Active';
+                        $statusClass = 'status-active';
+                    }
+                @endphp
                 <div class="company-mobile-card">
                     <div class="company-mobile-header">
                         {{ $company->name }}
@@ -373,11 +413,7 @@ tr:nth-child(even) {
                         <div><strong>ID:</strong> {{ $company->id }}</div>
                         <div><strong>License:</strong> <code>{{ $company->license_key }}</code></div>
                         <div><strong>Status:</strong>
-                            @if($company->license_expiry > now())
-                                <span class="status-active">Active</span>
-                            @else
-                                <span class="status-expired">Expired</span>
-                            @endif
+                            <span class="{{ $statusClass }}">{{ $statusLabel }}</span>
                         </div>
                         <div><strong>Expiry:</strong> {{ $company->license_expiry->format('M d, Y') }}</div>
                         <div><strong>POS Limit:</strong> {{ $company->pos_limit }}</div>

@@ -2,41 +2,91 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\Notification;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class NotificationController extends Controller
 {
     public function index()
     {
-        return Notification::all();
+        $user = Auth::user();
+
+        $notifications = Notification::query()
+            ->forUser($user->id)
+            ->latestFirst()
+            ->limit(15)
+            ->get()
+            ->map(fn (Notification $notification) => [
+                'id' => $notification->id,
+                'title' => $notification->title,
+                'message' => $notification->message,
+                'action_url' => $notification->action_url,
+                'is_read' => $notification->is_read,
+                'created_at' => optional($notification->created_at)->toIso8601String(),
+                'created_at_human' => optional($notification->created_at)?->diffForHumans(),
+                'type' => $notification->type,
+                'data' => $notification->data,
+            ]);
+
+        return response()->json([
+            'notifications' => $notifications,
+            'unread_count' => Notification::query()
+                ->forUser($user->id)
+                ->unread()
+                ->count(),
+        ]);
     }
 
-    public function store(Request $request)
+    public function unreadCount()
     {
-        $validated = $request->validate([
-            'user_id' => 'required|exists:users,id',
-            'message' => 'required|string|max:1000',
-            'is_read' => 'boolean',
+        return response()->json([
+            'unread_count' => Notification::query()
+                ->forUser(Auth::id())
+                ->unread()
+                ->count(),
         ]);
-
-        return Notification::create($validated);
     }
 
     public function show(Notification $notification)
     {
-        return $notification;
+        abort_unless($notification->user_id === Auth::id(), 403);
+
+        return response()->json($notification);
     }
 
-    public function update(Request $request, Notification $notification)
+    public function markAsRead(Notification $notification)
     {
-        $notification->update($request->all());
-        return $notification;
+        abort_unless($notification->user_id === Auth::id(), 403);
+
+        $notification->update([
+            'is_read' => true,
+            'read_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'notification' => $notification->fresh(),
+            'unread_count' => Notification::query()
+                ->forUser(Auth::id())
+                ->unread()
+                ->count(),
+        ]);
     }
 
-    public function destroy(Notification $notification)
+    public function markAllAsRead()
     {
-        $notification->delete();
-        return response()->noContent();
+        Notification::query()
+            ->forUser(Auth::id())
+            ->unread()
+            ->update([
+                'is_read' => true,
+                'read_at' => now(),
+            ]);
+
+        return response()->json([
+            'success' => true,
+            'unread_count' => 0,
+        ]);
     }
 }

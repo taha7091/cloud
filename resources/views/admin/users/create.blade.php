@@ -204,7 +204,7 @@
                         <div id="brandAccessContainer">
                             <!-- Brands will be loaded dynamically based on selected company -->
                         </div>
-                        <small style="color: #666;">If no brands are selected, user will have access to all brands in the company</small>
+                        <small style="color: #666;">If no brands are selected, access will fall back to the assigned branch or company scope.</small>
                     </div>
                     @error('brand_access')
                         <div class="error">{{ $message }}</div>
@@ -220,7 +220,7 @@
                         <div id="branchAccessContainer">
                             <!-- Branches will be loaded dynamically based on selected company -->
                         </div>
-                        <small style="color: #666;">If no branches are selected, user will have access to all branches in the company</small>
+                        <small style="color: #666;">If no branches are selected, access will fall back to the assigned branch or selected brand scope.</small>
                     </div>
                     @error('branch_access')
                         <div class="error">{{ $message }}</div>
@@ -399,20 +399,36 @@
         function updateBranches() {
             const companySelect = document.getElementById('company_id');
             const branchSelect = document.getElementById('branch_id');
+            const currentBranchId = '{{ old("branch_id") }}';
 
             // Clear existing options
             branchSelect.innerHTML = '<option value="">No specific branch</option>';
 
             if (companySelect.value) {
-                const option = companySelect.options[companySelect.selectedIndex];
-                const branches = JSON.parse(option.getAttribute('data-branches') || '{}');
-
-                for (const [id, name] of Object.entries(branches)) {
-                    const branchOption = document.createElement('option');
-                    branchOption.value = id;
-                    branchOption.textContent = name;
-                    branchSelect.appendChild(branchOption);
-                }
+                fetch(`/admin/companies/${companySelect.value}/branches`)
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error(`Failed to load branches: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then(branches => {
+                        branches.forEach(branch => {
+                            const branchOption = document.createElement('option');
+                            branchOption.value = branch.id;
+                            branchOption.textContent = branch.brand?.name
+                                ? `${branch.name} (${branch.brand.name})`
+                                : branch.name;
+                            if (String(branch.id) === String(currentBranchId)) {
+                                branchOption.selected = true;
+                            }
+                            branchSelect.appendChild(branchOption);
+                        });
+                    })
+                    .catch(error => {
+                        console.error('Error loading main branch list:', error);
+                        branchSelect.innerHTML = '<option value="">Error loading branches</option>';
+                    });
             }
 
             // Update brand and branch access controls
@@ -472,7 +488,12 @@
 
             // Fetch branches for the selected company
             fetch(`/admin/companies/${companySelect.value}/branches`)
-                .then(response => response.json())
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Failed to load branches: ${response.status}`);
+                    }
+                    return response.json();
+                })
                 .then(branches => {
                     if (branches.length === 0) {
                         branchContainer.innerHTML = '<p style="color: #666; font-style: italic;">No branches available for this company</p>';

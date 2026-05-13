@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use App\Models\Branch;
 use App\Models\User;
 use App\Models\Company;
 use RuntimeException;
@@ -72,6 +73,27 @@ class AuthController extends Controller
             }
 
             Auth::login($user, $request->filled('remember'));
+
+            // Branch-bound users should inherit the branch brand automatically
+            // and skip the brand picker entirely.
+            if ($user->branch_id) {
+                $assignedBranch = Branch::select('id', 'brand_id')
+                    ->where('company_id', $user->company_id)
+                    ->find($user->branch_id);
+
+                if ($assignedBranch?->brand_id) {
+                    $user->setSelectedBrand($assignedBranch->brand_id);
+                    session(['selected_brand_id' => $assignedBranch->brand_id]);
+
+                    \Log::info('Auto-selected branch brand on login', [
+                        'user_id' => $user->id,
+                        'branch_id' => $assignedBranch->id,
+                        'brand_id' => $assignedBranch->brand_id,
+                    ]);
+
+                    return redirect()->intended(route($this->getPostLoginRoute($user)));
+                }
+            }
 
             // Check if user has access to multiple brands
             $accessibleBrands = $user->getAccessibleBrands();
@@ -144,6 +166,18 @@ class AuthController extends Controller
     public function showBrandSelection()
     {
         $user = Auth::user();
+
+        if ($user->branch_id) {
+            $assignedBranch = Branch::select('id', 'brand_id')
+                ->where('company_id', $user->company_id)
+                ->find($user->branch_id);
+
+            if ($assignedBranch?->brand_id) {
+                $user->setSelectedBrand($assignedBranch->brand_id);
+                session(['selected_brand_id' => $assignedBranch->brand_id]);
+                return redirect()->route($this->getPostLoginRoute($user));
+            }
+        }
 
         // Get user's accessible brands
         $brands = $user->getAccessibleBrands()->load('company', 'branches');

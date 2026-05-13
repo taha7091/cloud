@@ -66,17 +66,35 @@
         <a class="cr-link {{ $report==='product_profit' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'product_profit'])) }}">Product Profit</a>
         <a class="cr-link {{ $report==='slow_moving_products' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'slow_moving_products'])) }}">Slow Moving Products</a>
         <a class="cr-link {{ $report==='unsold_products' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'unsold_products'])) }}">Unsold Products</a>
-        <a class="cr-link {{ $report==='refunds' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'refunds'])) }}">Refund / Return</a>
+<a class="cr-link {{ $report==='refunds' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'refunds'])) }}">Refund / Return</a>
+<h5>Department Reports</h5>
+        <a class="cr-link {{ $report==='sales_by_department' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'sales_by_department'])) }}">Sales by Department</a>
+        <a class="cr-link {{ $report==='sales_item_list' ? 'active' : '' }}" href="{{ route('admin.reports.cloud', array_merge(request()->query(), ['report' => 'sales_item_list'])) }}">Sales Item List</a>
       </aside>
 
-      <section class="cr-main">
+<section class="cr-main">
         <form method="GET" action="{{ route('admin.reports.cloud') }}" class="cr-filter">
           <input type="hidden" name="report" value="{{ $report }}">
+          <input type="hidden" name="date_range" value="{{ request('date_range') ?: 'eod_date' }}">
           <select class="cr-select" name="branch_id">
             <option value="">All Branches</option>
             @foreach($branches as $branch)
               <option value="{{ $branch->id }}" {{ (string)$branchId === (string)$branch->id ? 'selected' : '' }}>{{ $branch->name }}</option>
             @endforeach
+          </select>
+          <select class="cr-select" name="date_range" onchange="this.form.submit()">
+            <option value="eod_date" {{ request('date_range') === 'eod_date' ? 'selected' : '' }}>Today</option>
+            <option value="yesterday" {{ request('date_range') === 'yesterday' ? 'selected' : '' }}>Yesterday</option>
+            <option value="last_week" {{ request('date_range') === 'last_week' ? 'selected' : '' }}>Last Week</option>
+            <option value="last_month" {{ request('date_range') === 'last_month' ? 'selected' : '' }}>Last Month</option>
+            <option value="this_month" {{ request('date_range') === 'this_month' ? 'selected' : '' }}>This Month</option>
+            <option value="1st_quarter" {{ request('date_range') === '1st_quarter' ? 'selected' : '' }}>Q1 (Jan-Mar)</option>
+            <option value="2nd_quarter" {{ request('date_range') === '2nd_quarter' ? 'selected' : '' }}>Q2 (Apr-Jun)</option>
+            <option value="3rd_quarter" {{ request('date_range') === '3rd_quarter' ? 'selected' : '' }}>Q3 (Jul-Sep)</option>
+            <option value="4th_quarter" {{ request('date_range') === '4th_quarter' ? 'selected' : '' }}>Q4 (Oct-Dec)</option>
+            <option value="this_year" {{ request('date_range') === 'this_year' ? 'selected' : '' }}>This Year</option>
+            <option value="last_year" {{ request('date_range') === 'last_year' ? 'selected' : '' }}>Last Year</option>
+            <option value="custom" {{ (request('date_range') === 'custom' || !request('date_range')) ? 'selected' : '' }}>Custom</option>
           </select>
           <input class="cr-input" type="date" name="start_date" value="{{ $startDate->format('Y-m-d') }}">
           <input class="cr-input" type="date" name="end_date" value="{{ $endDate->format('Y-m-d') }}">

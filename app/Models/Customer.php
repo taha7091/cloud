@@ -9,10 +9,14 @@ class Customer extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
+protected $fillable = [
         'company_id',
+        'brand_id',
         'customer_group_id',
         'code',
+        'title',
+        'first_name',
+        'last_name',
         'name',
         'email',
         'phone',

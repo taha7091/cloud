@@ -9,6 +9,8 @@ class UserBrandAccess extends Model
 {
     use HasFactory;
 
+    protected $table = 'user_brand_access';
+
     protected $fillable = [
         'user_id',
         'brand_id',

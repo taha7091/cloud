@@ -22,6 +22,7 @@ class CloudSale extends Model
         'is_credit_sale',
         'payment_status',
         'sale_date',
+        'business_date',
         'notes'
     ];
 
@@ -31,7 +32,8 @@ class CloudSale extends Model
         'discount_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'is_credit_sale' => 'boolean',
-        'sale_date' => 'datetime'
+        'sale_date' => 'datetime',
+        'business_date' => 'date',
     ];
 
     public function posDevice(): BelongsTo

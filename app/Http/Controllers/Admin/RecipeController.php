@@ -50,8 +50,25 @@ class RecipeController extends Controller
         ]);
 
         $inventoryItem = InventoryItem::with('usageUnit')->findOrFail($data['inventory_item_id']);
-        $brandId = $product->group->division->category->brand->id;
-        if ($inventoryItem->brand_id !== $brandId) {
+        $brandId = optional($product->group->division->category->brand)->id;
+        \Log::warning('Recipe brand check debug', [
+            'product_id' => $product->id,
+            'product_brand_chain' => [
+                'group_id' => $product->group_id,
+                'division_id' => $product->division_id,
+                'category_id' => $product->category_id,
+                'brand_id' => $brandId,
+            ],
+            'item_id' => $inventoryItem->id,
+            'item_brand_id' => $inventoryItem->brand_id,
+            'user_selected_brand_id' => Auth::user()->selected_brand_id,
+            'inventory_item_scopes' => $inventoryItem->getRelations(),
+        ]);
+        if ($brandId && $inventoryItem->brand_id && $inventoryItem->brand_id != $brandId) {
+            \Log::error('Recipe brand mismatch!', [
+                'product_brand' => $brandId,
+                'item_brand' => $inventoryItem->brand_id
+            ]);
             abort(403, 'Inventory item not in the same brand.');
         }
 

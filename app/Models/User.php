@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
@@ -14,6 +15,7 @@ class User extends Authenticatable
     protected $fillable = [
         'company_id',
         'branch_id',
+        'selected_brand_id',
         'role',
         'company_role_id',
         'support_permissions',
@@ -46,6 +48,16 @@ class User extends Authenticatable
     public function branch()
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    public function brandAccess()
+    {
+        return $this->hasMany(UserBrandAccess::class);
+    }
+
+    public function branchAccess()
+    {
+        return $this->hasMany(UserBranchAccess::class);
     }
 
     /**
@@ -249,7 +261,51 @@ class User extends Authenticatable
             return Brand::all();
         }
 
-        return Brand::where('company_id', $this->company_id)->get();
+        $query = Brand::where('company_id', $this->company_id);
+
+        $explicitBrandIds = collect();
+        $explicitBranchIds = collect();
+
+        if (Schema::hasTable('user_brand_access')) {
+            $explicitBrandIds = $this->brandAccess()->pluck('brand_id');
+        }
+
+        if (Schema::hasTable('user_branch_access')) {
+            $explicitBranchIds = $this->branchAccess()->pluck('branch_id');
+        }
+
+        $allowedBrandIds = collect();
+
+        if ($this->branch_id) {
+            $assignedBranch = Branch::select('id', 'brand_id')->find($this->branch_id);
+            if ($assignedBranch?->brand_id) {
+                $allowedBrandIds->push((int) $assignedBranch->brand_id);
+            }
+        }
+
+        if ($explicitBrandIds->isNotEmpty()) {
+            $allowedBrandIds = $allowedBrandIds->merge($explicitBrandIds->map(fn ($id) => (int) $id));
+        }
+
+        if ($explicitBranchIds->isNotEmpty()) {
+            $branchBrandIds = Branch::whereIn('id', $explicitBranchIds)
+                ->whereNotNull('brand_id')
+                ->pluck('brand_id');
+
+            $allowedBrandIds = $allowedBrandIds->merge($branchBrandIds->map(fn ($id) => (int) $id));
+        }
+
+        $allowedBrandIds = $allowedBrandIds->filter()->unique()->values();
+
+        if ($allowedBrandIds->isNotEmpty()) {
+            return $query->whereIn('id', $allowedBrandIds)->get();
+        }
+
+        if ($this->isAdmin() || $this->isManager()) {
+            return $query->get();
+        }
+
+        return $query->whereRaw('1 = 0')->get();
     }
 
     /**
@@ -261,7 +317,44 @@ class User extends Authenticatable
             return Branch::all();
         }
 
-        return Branch::where('company_id', $this->company_id)->get();
+        $query = Branch::where('company_id', $this->company_id);
+
+        $explicitBrandIds = collect();
+        $explicitBranchIds = collect();
+
+        if (Schema::hasTable('user_brand_access')) {
+            $explicitBrandIds = $this->brandAccess()->pluck('brand_id');
+        }
+
+        if (Schema::hasTable('user_branch_access')) {
+            $explicitBranchIds = $this->branchAccess()->pluck('branch_id');
+        }
+
+        $allowedBranchIds = collect();
+
+        if ($this->branch_id) {
+            $allowedBranchIds->push((int) $this->branch_id);
+        }
+
+        if ($explicitBranchIds->isNotEmpty()) {
+            $allowedBranchIds = $allowedBranchIds->merge($explicitBranchIds->map(fn ($id) => (int) $id));
+        }
+
+        $allowedBranchIds = $allowedBranchIds->filter()->unique()->values();
+
+        if ($allowedBranchIds->isNotEmpty()) {
+            return $query->whereIn('id', $allowedBranchIds)->get();
+        }
+
+        if ($explicitBrandIds->isNotEmpty()) {
+            return $query->whereIn('brand_id', $explicitBrandIds)->get();
+        }
+
+        if ($this->isAdmin() || $this->isManager()) {
+            return $query->get();
+        }
+
+        return $query->whereRaw('1 = 0')->get();
     }
 
     /**

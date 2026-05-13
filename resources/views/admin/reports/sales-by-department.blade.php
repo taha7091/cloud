@@ -174,7 +174,7 @@
         <div class="table-container">
             <div class="table-header">
                 <h2 class="table-title">Sales by Department</h2>
-                <a href="{{ route('admin.reports.sales-by-department') }}?{{ http_build_query(request()->query()) }}&export=excel" class="btn-export float-end">Export Excel</a>
+<a href="{{ route('admin.reports.sales-by-department', array_merge(request()->query(), ['export' => 'excel'])) }}" class="btn-export float-end">Export Excel</a>
             </div>
             @if($departmentsData->count() > 0)
                 <table>

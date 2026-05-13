@@ -8,6 +8,8 @@ use App\Models\Sale;
 use App\Models\Product;
 use App\Models\Category;
 use App\Models\Brand;
+use App\Models\Customer;
+use App\Models\CustomerGroup;
 use App\Models\Branch;
 use App\Models\Currency;
 use App\Models\Division;
@@ -38,7 +40,7 @@ class ReportsController extends Controller
 {
     use HasCompanyCurrencies;
 
-    public function cloudReports(Request $request)
+public function cloudReports(Request $request)
     {
         $user = Auth::user();
         $companyId = $user->company_id ?? null;
@@ -46,12 +48,23 @@ class ReportsController extends Controller
 
         $report = $request->get('report', 'daily_sales');
         $branchId = $request->get('branch_id');
-        $startDate = $request->get('start_date')
-            ? Carbon::parse($request->get('start_date'))->startOfDay()
-            : Carbon::now()->startOfDay();
-        $endDate = $request->get('end_date')
-            ? Carbon::parse($request->get('end_date'))->endOfDay()
-            : Carbon::now()->endOfDay();
+        $dateRange = $request->get('date_range', 'eod_date');
+        
+        // Handle date range selection
+        if (in_array($dateRange, ['today', 'eod_date', 'yesterday', 'last_week', 'last_month', 'this_month', 
+            '1st_quarter', '2nd_quarter', '3rd_quarter', '4th_quarter', 'this_year', 'last_year'])) {
+            $dates = $this->getDateRange($dateRange, $request);
+            $startDate = $dates['start'];
+            $endDate = $dates['end'];
+        } else {
+            // Custom date range (or default)
+            $startDate = $request->get('start_date')
+                ? Carbon::parse($request->get('start_date'))->startOfDay()
+                : Carbon::now()->startOfDay();
+            $endDate = $request->get('end_date')
+                ? Carbon::parse($request->get('end_date'))->endOfDay()
+                : Carbon::now()->endOfDay();
+        }
 
         $branches = Branch::query()
             ->when(!$isMasterAdmin && $companyId, fn($q) => $q->where('company_id', $companyId))
@@ -442,6 +455,122 @@ case 'refunds':
                     'pos_refunds_synced' => $posRefundsCount,
                     'total_refunds' => $tableData->count(),
                     'total_refund_amount' => $tableData->sum('refund_amount')
+                ];
+                break;
+
+            case 'sales_by_department':
+                $tableData = \App\Models\Department::query()
+                    ->leftJoin('sales', 'departments.id', '=', 'sales.department_id')
+                    ->leftJoin('branches', 'sales.branch_id', '=', 'branches.id')
+                    ->select(
+                        'departments.id',
+                        'departments.name as department_name',
+                        'departments.icon',
+                        DB::raw('COUNT(DISTINCT sales.id) as total_orders'),
+                        DB::raw('COALESCE(SUM(sale_items.quantity), 0) as total_items'),
+                        DB::raw('COALESCE(SUM(sales.total_amount), 0) as total_revenue'),
+                        DB::raw('COALESCE(SUM(sales.tax_amount), 0) as total_tax'),
+                        DB::raw('COALESCE(SUM(sales.total_amount - sales.tax_amount), 0) as net_revenue')
+                    )
+                    ->leftJoin('sale_items', 'sales.id', '=', 'sale_items.sale_id')
+                    ->when(!$isMasterAdmin && $companyId, fn($q) => $q->where('departments.company_id', $companyId))
+                    ->when($branchId, fn($q) => $q->where('sales.branch_id', $branchId))
+                    ->whereBetween(DB::raw($saleDateExpr), [$startDate, $endDate])
+                    ->whereNotNull('sales.id')
+                    ->groupBy('departments.id', 'departments.name', 'departments.icon')
+                    ->orderByDesc('total_revenue')
+                    ->get();
+
+// Summary
+                $totalRevenue = $tableData->sum('total_revenue');
+                $totalOrders = $tableData->sum('total_orders');
+                $totalDepartments = $tableData->count();
+                $summary = [
+                    'total_sales' => $totalRevenue,
+                    'total_orders' => $totalOrders,
+'total_departments' => $totalDepartments,
+                ];
+                break;
+
+case 'sales_item_list':
+                // Sales Item List - Shows all sales data from database without date filter
+                $salesItemRows = DB::table('sales')
+                    ->join('sale_items', 'sales.id', '=', 'sale_items.sale_id')
+                    ->join('products', 'sale_items.product_id', '=', 'products.id')
+                    ->leftJoin('branches', 'sales.branch_id', '=', 'branches.id')
+                    ->when(!$isMasterAdmin && $companyId, fn($q) => $q->where('branches.company_id', $companyId))
+                    ->when($branchId, fn($q) => $q->where('sales.branch_id', $branchId))
+                    ->select(
+                        'products.id as id',
+                        'products.name as description',
+                        'products.sku as other_description',
+                        DB::raw('COALESCE(products.price_1, products.price) as plevel1'),
+                        DB::raw('COALESCE(products.price_2, products.price) as plevel2'),
+                        DB::raw('COALESCE(products.price_3, products.price) as plevel3'),
+                        DB::raw('COALESCE(products.price_4, products.price) as plevel4'),
+                        'products.cost_price as cost',
+                        DB::raw('COALESCE(SUM(sale_items.quantity), 0) as total_quantity'),
+                        DB::raw('COALESCE(SUM(sale_items.total_price), 0) as total_sales'),
+                        DB::raw('COALESCE(SUM(sales.tax_amount), 0) as tax')
+                    )
+                    ->groupBy('products.id', 'products.name', 'products.sku', 'products.price', 'products.price_1', 'products.price_2', 'products.price_3', 'products.price_4', 'products.cost_price')
+                    ->orderBy('products.name')
+                    ->get();
+
+                // Calculate profit for each price level
+                $tableData = $salesItemRows->map(function ($row) {
+                    $cost = (float) ($row->cost ?? 0);
+                    $qty = (float) $row->total_quantity;
+                    $totalCost = $qty * $cost;
+                    
+                    // PLevel1 Profit
+                    $plevel1 = (float) ($row->plevel1 ?? 0);
+                    $profit1 = $qty > 0 ? ($plevel1 * $qty) - $totalCost : 0;
+                    $profit1Pct = $totalCost > 0 ? ($profit1 / $totalCost) * 100 : 0;
+                    
+                    // PLevel2 Profit
+                    $plevel2 = (float) ($row->plevel2 ?? 0);
+                    $profit2 = $qty > 0 ? ($plevel2 * $qty) - $totalCost : 0;
+                    $profit2Pct = $totalCost > 0 ? ($profit2 / $totalCost) * 100 : 0;
+                    
+                    // PLevel3 Profit
+                    $plevel3 = (float) ($row->plevel3 ?? 0);
+                    $profit3 = $qty > 0 ? ($plevel3 * $qty) - $totalCost : 0;
+                    $profit3Pct = $totalCost > 0 ? ($profit3 / $totalCost) * 100 : 0;
+                    
+                    // PLevel4 Profit
+                    $plevel4 = (float) ($row->plevel4 ?? 0);
+                    $profit4 = $qty > 0 ? ($plevel4 * $qty) - $totalCost : 0;
+                    $profit4Pct = $totalCost > 0 ? ($profit4 / $totalCost) * 100 : 0;
+                    
+                    return (object) [
+                        'id' => $row->id,
+                        'description' => $row->description,
+                        'other_description' => $row->other_description,
+                        'plevel1' => $plevel1,
+                        'profit_1' => $profit1,
+                        'profit_1_pct' => round($profit1Pct, 2),
+                        'plevel2' => $plevel2,
+                        'profit_2' => $profit2,
+                        'profit_2_pct' => round($profit2Pct, 2),
+                        'plevel3' => $plevel3,
+                        'profit_3' => $profit3,
+                        'profit_3_pct' => round($profit3Pct, 2),
+                        'plevel4' => $plevel4,
+                        'profit_4' => $profit4,
+                        'profit_4_pct' => round($profit4Pct, 2),
+                        'cost' => $cost,
+                        'tax' => (float) $row->tax,
+                    ];
+                });
+
+                // Summary
+                $totalSales = collect($tableData)->sum('total_sales');
+                $totalTax = collect($tableData)->sum('tax');
+$summary = [
+                    'total_sales' => $totalSales,
+                    'total_tax' => $totalTax,
+                    'net_revenue' => $totalSales - $totalTax,
                 ];
                 break;
 
@@ -1210,7 +1339,7 @@ $selectedCurrency = null;
         ));
     }
 
-    private function getDateRange($dateRange, $request)
+private function getDateRange($dateRange, $request)
     {
         $now = Carbon::now();
 
@@ -1240,6 +1369,45 @@ $selectedCurrency = null;
                     'start' => $now->copy()->startOfMonth(),
                     'end' => $now->copy()->endOfMonth()
                 ];
+            case '1st_quarter':
+                $year = $now->month <= 3 ? $now->copy()->subYear() : $now;
+                return [
+                    'start' => $year->copy()->month(1)->startOfMonth(),
+                    'end' => $year->copy()->month(3)->endOfMonth()
+                ];
+            case '2nd_quarter':
+                $year = $now->month <= 3 ? $now->copy()->subYear() : $now;
+                return [
+                    'start' => $year->copy()->month(4)->startOfMonth(),
+                    'end' => $year->copy()->month(6)->endOfMonth()
+                ];
+            case '3rd_quarter':
+                $year = $now->month <= 3 ? $now->copy()->subYear() : $now;
+                return [
+                    'start' => $year->copy()->month(7)->startOfMonth(),
+                    'end' => $year->copy()->month(9)->endOfMonth()
+                ];
+            case '4th_quarter':
+                $year = $now->month <= 3 ? $now->copy()->subYear() : $now;
+                return [
+                    'start' => $year->copy()->month(10)->startOfMonth(),
+                    'end' => $year->copy()->month(12)->endOfMonth()
+                ];
+            case 'this_year':
+                return [
+                    'start' => $now->copy()->startOfYear(),
+                    'end' => $now->copy()->endOfYear()
+                ];
+            case 'last_year':
+                return [
+                    'start' => $now->copy()->subYear()->startOfYear(),
+                    'end' => $now->copy()->subYear()->endOfYear()
+                ];
+            case 'eod_date':
+                return [
+                    'start' => $now->copy()->startOfDay(),
+                    'end' => $now->copy()->endOfDay()
+                ];
             case 'custom':
                 return [
                     'start' => $request->get('start_date') ? Carbon::parse($request->get('start_date'))->startOfDay() : $now->copy()->subMonth()->startOfMonth(),
@@ -1247,8 +1415,8 @@ $selectedCurrency = null;
                 ];
             default:
                 return [
-                    'start' => $now->copy()->subMonth()->startOfMonth(),
-                    'end' => $now->copy()->subMonth()->endOfMonth()
+                    'start' => $now->copy()->startOfDay(),
+                    'end' => $now->copy()->endOfDay()
                 ];
         }
     }
@@ -1310,10 +1478,99 @@ $selectedCurrency = null;
         return response()->json(['message' => 'Export functionality coming soon']);
     }
 
-    public function exportProfitAnalysis($format)
+public function exportProfitAnalysis($format)
     {
         return response()->json(['message' => 'Export functionality coming soon']);
     }
+
+    public function customerList(Request $request)
+    {
+        $user = Auth::user();
+        $companyId = $user->company_id ?? null;
+        $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+        $brandId = $request->get('brand_id', $selectedBrandId);
+        $search = trim((string) $request->get('search', ''));
+        $sortBy = $request->get('sort_by', 'name_asc');
+        $status = $request->get('status');
+
+        $query = Customer::query()
+            ->with(['group', 'company'])
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            ->when($brandId, fn($q) => $q->where('brand_id', $brandId))
+            ->when($search !== '', fn($q) => $q->where(function ($subQuery) use ($search) {
+                $subQuery->where('name', 'like', "%{$search}%")
+                    ->orWhere('first_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%");
+            }))
+            ->when($status === 'active', fn($q) => $q->where('is_active', true))
+            ->when($status === 'inactive', fn($q) => $q->where('is_active', false));
+
+        // Apply sorting
+        switch ($sortBy) {
+            case 'name_asc':
+                $query->orderBy('name', 'asc');
+                break;
+            case 'name_desc':
+                $query->orderBy('name', 'desc');
+                break;
+            case 'created_asc':
+                $query->orderBy('created_at', 'asc');
+                break;
+            case 'created_desc':
+                $query->orderBy('created_at', 'desc');
+                break;
+            default:
+                $query->orderBy('name', 'asc');
+        }
+
+        $customersData = $query->paginate(15);
+
+        // Get customer groups for filter (tags)
+        $customerGroups = CustomerGroup::query()
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            ->when($brandId, fn($q) => $q->where('brand_id', $brandId))
+            ->orderBy('name')
+            ->get();
+
+        // Get brands for filter
+        $brands = Brand::query()
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        // Summary stats
+        $totalCustomers = Customer::query()
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            ->when($brandId, fn($q) => $q->where('brand_id', $brandId))
+            ->count();
+
+        $activeCustomers = Customer::query()
+            ->when($companyId, fn($q) => $q->where('company_id', $companyId))
+            ->when($brandId, fn($q) => $q->where('brand_id', $brandId))
+            ->where('is_active', true)
+            ->count();
+
+        $summaryCards = [
+            ['label' => 'Total Customers', 'value' => number_format($totalCustomers)],
+            ['label' => 'Active Customers', 'value' => number_format($activeCustomers)],
+            ['label' => 'Inactive Customers', 'value' => number_format($totalCustomers - $activeCustomers)],
+        ];
+
+        return view('admin.reports.customer-list', compact(
+            'customersData',
+            'customerGroups',
+            'brands',
+            'summaryCards',
+            'search',
+            'brandId',
+            'sortBy',
+            'status'
+        ));
+    }
+
     public function inventory(Request $request)
 {
     $categoryId = $request->get('category_id');
@@ -1413,8 +1670,9 @@ $selectedCurrency = null;
             ->leftJoin('sale_items', 'sales.id', '=', 'sale_items.sale_id')
             ->when($companyId, fn($q) => $q->where('departments.company_id', $companyId))
             ->when($branchId, fn($q) => $q->where('sales.branch_id', $branchId))
-            ->whereBetween('sales.created_at', [$dates['start'], $dates['end']])
+            ->whereBetween(DB::raw('COALESCE(sales.sale_date, sales.created_at)'), [$dates['start'], $dates['end']])
             ->whereNotNull('sales.id')
+
             ->groupBy('departments.id', 'departments.name', 'departments.icon')
             ->orderByRaw($sortBy === 'revenue_desc' ? 'total_revenue desc' : 'total_orders desc');
 

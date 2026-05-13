@@ -379,6 +379,7 @@
                     <option value="">All Status</option>
                     <option value="active" {{ request('status') == 'active' ? 'selected' : '' }}>Active</option>
                     <option value="inactive" {{ request('status') == 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    <option value="closed" {{ request('status') == 'closed' ? 'selected' : '' }}>Closed</option>
                 </select>
             </div>
 
@@ -431,7 +432,11 @@
                             <span class="status-badge status-active">{{ $branch->users->count() }}</span>
                         </td>
                         <td>
-                            <span class="status-badge status-active">Active</span>
+                            @php
+                                $branchStatus = strtolower($branch->status ?: 'active');
+                                $statusClass = $branchStatus === 'active' ? 'status-active' : 'status-inactive';
+                            @endphp
+                            <span class="status-badge {{ $statusClass }}">{{ ucfirst($branchStatus) }}</span>
                         </td>
                         <td>{{ $branch->created_at->format('M d, Y') }}</td>
                         <td class="actions-column">
@@ -495,6 +500,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     companySelect.addEventListener('change', function() {
         const companyId = this.value;
+
+        brandSelect.value = '';
 
         if (companyId) {
             // Fetch brands for the selected company

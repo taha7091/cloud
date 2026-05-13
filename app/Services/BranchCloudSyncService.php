@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\BranchProductStock;
 use App\Models\Customer;
 use App\Models\Department;
+use App\Models\Discount;
 use App\Models\Product;
 use App\Models\RestaurantTable;
 use App\Models\Screen;
@@ -222,6 +223,31 @@ class BranchCloudSyncService
                 ];
             })->values();
 
+        $discountsQuery = Discount::query()->orderBy('name');
+
+        if (Schema::hasColumn('discounts', 'brand_id')) {
+            if ($brandId) {
+                $discountsQuery->where(function ($q) use ($brandId) {
+                    $q->where('brand_id', $brandId)
+                        ->orWhereNull('brand_id');
+                });
+            } else {
+                $discountsQuery->whereNull('brand_id');
+            }
+        }
+
+        $discountsPayload = $discountsQuery->get()->map(function ($discount) {
+            return [
+                'id' => $discount->id,
+                'name' => $discount->name,
+                'discount_type' => $discount->discount_type,
+                'is_fixed' => (bool) $discount->is_fixed,
+                'value' => $discount->value,
+                'brand_id' => $discount->brand_id ?? null,
+                'lastUpdated' => $discount->updated_at?->toISOString(),
+            ];
+        })->values();
+
         return [
             'synced_at' => now()->toISOString(),
             'branch' => [
@@ -252,12 +278,14 @@ class BranchCloudSyncService
             'tables' => $tablesPayload,
             'customers' => $customersPayload,
             'screens' => $screensPayload,
+            'discounts' => $discountsPayload,
             'counts' => [
                 'products' => $productsPayload->count(),
                 'departments' => $departmentsPayload->count(),
                 'tables' => $tablesPayload->count(),
                 'customers' => $customersPayload->count(),
                 'screens' => $screensPayload->count(),
+                'discounts' => $discountsPayload->count(),
             ],
         ];
     }

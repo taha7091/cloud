@@ -254,11 +254,11 @@
         <!-- Notification Settings -->
         <div id="notifications" class="settings-section">
             <div class="setting-group">
-                <h3>🔔 Notification Preferences</h3>
+                <h3>🔔 {{ __('app.notification_preferences') }}</h3>
                 <div class="setting-item">
                     <div class="setting-info">
-                        <h4>Enable Notifications</h4>
-                        <p>Receive system notifications</p>
+                        <h4>{{ __('app.enable_notifications') }}</h4>
+                        <p>{{ __('app.system_notifications_desc') }}</p>
                     </div>
                     <div class="setting-control">
                         <div class="toggle-switch active" onclick="toggleNotifications(this, 'notifications_enabled')"></div>
@@ -266,8 +266,8 @@
                 </div>
                 <div class="setting-item">
                     <div class="setting-info">
-                        <h4>Email Notifications</h4>
-                        <p>Receive notifications via email</p>
+                        <h4>{{ __('app.email_notifications') }}</h4>
+                        <p>{{ __('app.email_notifications_desc') }}</p>
                     </div>
                     <div class="setting-control">
                         <div class="toggle-switch active" onclick="toggleNotifications(this, 'email_notifications')"></div>
@@ -279,7 +279,7 @@
         <!-- Display Settings -->
         <div id="display" class="settings-section">
             <div class="setting-group">
-                <h3>🌍 Language & Region</h3>
+                <h3>🌍 {{ __('app.language_region') }}</h3>
                 <div class="form-group">
                     <label for="language">{{ __('app.language') }}</label>
                     <select id="language" onchange="updateDisplaySettings()">

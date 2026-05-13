@@ -264,7 +264,7 @@
                         <div class="sr-list">
 <a class="sr-link {{ $reportType === 'transactions_by_date' ? 'active' : '' }}" href="{{ route('admin.reports.index', array_merge(request()->query(), ['report_type' => 'transactions_by_date'])) }}">Transactions by Date</a>
                             <a class="sr-link {{ $reportType === 'sales_by_item' ? 'active' : '' }}" href="{{ route('admin.reports.index', array_merge(request()->query(), ['report_type' => 'sales_by_item'])) }}">Sales by Item</a>
-                            <a class="sr-link" href="{{ route('admin.reports.sales-by-department') }}">Sales by Department</a>
+<a class="sr-link" href="{{ route('admin.reports.cloud', ['report' => 'sales_by_department']) }}">Sales by Department</a>
                         </div>
                     </div>
                 </aside>
@@ -304,6 +304,15 @@
                     </form>
 
                     <div class="sr-summary">
+
+                        {{-- Redirect button for End of Day Report --}}
+                        <div class="mb-3">
+                            <a href="{{ route('admin.reports.end-of-day-report') }}" class="btn btn-outline-primary">
+                                <i class="fas fa-redo mr-1"></i>
+                                Go to End of Day Page
+                            </a>
+                        </div>
+
                         <div class="sr-stat">
                             <div class="sr-stat-label">Transactions</div>
                             <div class="sr-stat-value">{{ number_format($totalTransactions) }}</div>

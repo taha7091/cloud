@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\Company;
 use App\Models\Branch;
 use App\Models\CompanyChangeRequest;
+use App\Services\NotificationService;
 use Illuminate\Support\Facades\Schema;
 use App\Traits\HasCompanyCurrencies;
 
@@ -15,11 +16,18 @@ class CompanyInfoController extends Controller
 {
     use HasCompanyCurrencies;
 
+    public function __construct(private NotificationService $notificationService)
+    {
+    }
+
     public function index()
     {
         $user = Auth::user();
-        abort_unless($user && $user->isAdmin(), 403, 'Access denied. Admin privileges required.');
+        abort_unless($user && $user->role === 'admin', 403, 'Access denied. Company admin privileges required.');
+
         $company = $user->company;
+        abort_unless($company, 403, 'No company found. Please ensure your account is associated with a company.');
+
         $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
 
         $brands = $company->brands()
@@ -43,7 +51,7 @@ class CompanyInfoController extends Controller
 
     public function update(Request $request)
     {
-        abort_unless(Auth::user() && Auth::user()->isAdmin(), 403, 'Access denied. Admin privileges required.');
+        abort_unless(Auth::user() && Auth::user()->role === 'admin', 403, 'Access denied. Company admin privileges required.');
 
         $request->validate([
             'address' => 'nullable|string|max:255',
@@ -62,7 +70,7 @@ class CompanyInfoController extends Controller
     public function updateBranchInfo(Request $request)
     {
         $user = Auth::user();
-        abort_unless($user && $user->isAdmin(), 403, 'Access denied. Admin privileges required.');
+        abort_unless($user && $user->role === 'admin', 403, 'Access denied. Company admin privileges required.');
         $company = $user->company;
         $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
 
@@ -132,7 +140,7 @@ class CompanyInfoController extends Controller
 
     public function requestChange(Request $request)
     {
-        abort_unless(Auth::user() && Auth::user()->isAdmin(), 403, 'Access denied. Admin privileges required.');
+        abort_unless(Auth::user() && Auth::user()->role === 'admin', 403, 'Access denied. Company admin privileges required.');
 
         $request->validate([
             'field' => 'required|in:name,phone,brand_name,branch_name,branch_opening_hours',
@@ -177,7 +185,7 @@ class CompanyInfoController extends Controller
             $entityId = $request->entity_id;
         }
 
-        CompanyChangeRequest::create([
+        $changeRequest = CompanyChangeRequest::create([
             'company_id' => $company->id,
             'entity_id' => $entityId,
             'requested_by' => Auth::id(),
@@ -185,6 +193,26 @@ class CompanyInfoController extends Controller
             'current_value' => $currentValue,
             'requested_value' => $request->value,
             'status' => 'pending',
+        ]);
+
+        $requester = Auth::user();
+        $this->notificationService->notifyMasterAdmins([
+            'created_by' => $requester?->id,
+            'type' => 'company_change_request_submitted',
+            'title' => 'Company change request pending approval',
+            'message' => sprintf(
+                '%s submitted a %s request for %s.',
+                $requester?->name ?? 'A company admin',
+                str_replace('_', ' ', $request->field),
+                $company->name
+            ),
+            'action_url' => route('admin.company-change-requests.index'),
+            'data' => [
+                'change_request_id' => $changeRequest->id,
+                'company_id' => $company->id,
+                'field_type' => $changeRequest->field_type,
+                'status' => $changeRequest->status,
+            ],
         ]);
 
         return redirect()->back()->with('success', 'Change request submitted successfully.');
@@ -223,7 +251,7 @@ class CompanyInfoController extends Controller
                 ? "Branch: {$branch->name} | Brand: {$brandName}"
                 : "Branch: {$branch->name}";
 
-            CompanyChangeRequest::create([
+            $changeRequest = CompanyChangeRequest::create([
                 'company_id' => $company->id,
                 'entity_id' => $branch->id,
                 'requested_by' => Auth::id(),
@@ -234,6 +262,27 @@ class CompanyInfoController extends Controller
                 'id_photo_path' => $idPhotoPath,
                 'reset_proof_path' => $resetProofPath,
                 'status' => 'pending',
+            ]);
+
+            $requester = Auth::user();
+            $this->notificationService->notifyMasterAdmins([
+                'created_by' => $requester?->id,
+                'type' => 'company_data_reset_request_submitted',
+                'title' => 'Data reset request pending approval',
+                'message' => sprintf(
+                    '%s requested a %s reset for %s.',
+                    $requester?->name ?? 'A company admin',
+                    strtoupper($resetType),
+                    $branch->name
+                ),
+                'action_url' => route('admin.company-change-requests.index'),
+                'data' => [
+                    'change_request_id' => $changeRequest->id,
+                    'company_id' => $company->id,
+                    'branch_id' => $branch->id,
+                    'field_type' => $changeRequest->field_type,
+                    'status' => $changeRequest->status,
+                ],
             ]);
 
             return response()->json([

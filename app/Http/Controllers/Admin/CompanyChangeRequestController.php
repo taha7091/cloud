@@ -7,12 +7,17 @@ use App\Models\Brand;
 use App\Models\Company;
 use App\Models\CompanyChangeRequest;
 use App\Models\User;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class CompanyChangeRequestController extends Controller
 {
+    public function __construct(private NotificationService $notificationService)
+    {
+    }
+
     private function canReviewRequests(): bool
     {
         $user = Auth::user();
@@ -95,6 +100,8 @@ class CompanyChangeRequestController extends Controller
             }
         });
 
+        $this->notifyRequester($changeRequest->fresh(['requester']), 'approved');
+
         return redirect()->back()->with('success', 'Change request approved successfully.');
     }
 
@@ -115,7 +122,40 @@ class CompanyChangeRequestController extends Controller
             'review_notes' => $request->review_notes
         ]);
 
+        $this->notifyRequester($changeRequest->fresh(['requester']), 'rejected');
+
         return redirect()->back()->with('success', 'Change request rejected.');
+    }
+
+    private function notifyRequester(CompanyChangeRequest $changeRequest, string $decision): void
+    {
+        if (!$changeRequest->requester) {
+            return;
+        }
+
+        $reviewer = Auth::user();
+        $statusLabel = $decision === 'approved' ? 'approved' : 'rejected';
+
+        $this->notificationService->createForUser($changeRequest->requester, [
+            'created_by' => $reviewer?->id,
+            'type' => 'company_change_request_reviewed',
+            'title' => 'Your request was ' . $statusLabel,
+            'message' => sprintf(
+                '%s %s your %s request for %s.',
+                $reviewer?->name ?? 'An administrator',
+                $statusLabel,
+                str_replace('_', ' ', $changeRequest->field_type),
+                $changeRequest->company?->name ?? 'your company'
+            ),
+            'action_url' => route('admin.company-info.index'),
+            'data' => [
+                'change_request_id' => $changeRequest->id,
+                'company_id' => $changeRequest->company_id,
+                'field_type' => $changeRequest->field_type,
+                'status' => $changeRequest->status,
+                'review_notes' => $changeRequest->review_notes,
+            ],
+        ]);
     }
 
     private function runDefaultSeeders(Brand $brand): void

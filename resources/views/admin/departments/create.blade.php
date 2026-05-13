@@ -43,30 +43,32 @@
         @csrf
 
         <div class="form-group">
-            <label for="brand_id">Brand *</label>
-            @if($selectedBrand)
-                <select id="brand_id" name="brand_id" required disabled>
-                    <option value="{{ $selectedBrand->id }}" selected>
-                        {{ $selectedBrand->name }} (Selected Brand)
+            <label for="branch_id">Branch *</label>
+            @if($selectedBranch)
+                <select id="branch_id" name="branch_id" required disabled>
+                    <option value="{{ $selectedBranch->id }}" selected>
+                        {{ $selectedBranch->name }} (Assigned Branch)
                     </option>
                 </select>
-                <input type="hidden" name="brand_id" value="{{ $selectedBrand->id }}">
-                <p class="help-text">🔒 Department will be created under your selected brand: <strong>{{ $selectedBrand->name }}</strong></p>
+                <input type="hidden" name="branch_id" value="{{ $selectedBranch->id }}">
+                <p class="help-text">Department will be created for your assigned branch: <strong>{{ $selectedBranch->name }}</strong></p>
             @else
-                <select id="brand_id" name="brand_id" required>
-                    <option value="">Select Brand</option>
-                    @foreach($brands as $brand)
-                        <option value="{{ $brand->id }}" {{ old('brand_id') == $brand->id ? 'selected' : '' }}>{{ $brand->name }}</option>
+                <select id="branch_id" name="branch_id" required>
+                    <option value="">Select Branch</option>
+                    @foreach($branches as $branch)
+                        <option value="{{ $branch->id }}" {{ old('branch_id') == $branch->id ? 'selected' : '' }}>
+                            {{ $branch->name }}@if($branch->brand) - {{ $branch->brand->name }}@endif
+                        </option>
                     @endforeach
                 </select>
-                <p class="help-text">Choose the brand this department will belong to</p>
+                <p class="help-text">Choose the branch this department should be created for.</p>
             @endif
-            @error('brand_id')<span style="color:red;font-size:12px;">{{ $message }}</span>@enderror
+            @error('branch_id')<span style="color:red;font-size:12px;">{{ $message }}</span>@enderror
         </div>
 
         <div class="form-group">
             <label for="name">Department Name *</label>
-            <input type="text" id="name" name="name" value="{{ old('name') }}" required placeholder="e.g., Restaurant, Café, Takeaway">
+            <input type="text" id="name" name="name" value="{{ old('name') }}" required placeholder="e.g., Restaurant, Cafe, Takeaway">
             @error('name')<span style="color:red;font-size:12px;">{{ $message }}</span>@enderror
         </div>
 
@@ -97,13 +99,13 @@
             <div class="form-group">
                 <label for="icon">Icon Name</label>
                 <select id="icon" name="icon">
-                    <option value="default">🏪 Default</option>
-                    <option value="restaurant">🍽️ Restaurant</option>
-                    <option value="cafe">☕ Café</option>
-                    <option value="bar">🍺 Bar</option>
-                    <option value="retail">🛒 Retail</option>
-                    <option value="takeaway">📦 Takeaway</option>
-                    <option value="delivery">🚗 Delivery</option>
+                    <option value="default">Default</option>
+                    <option value="restaurant">Restaurant</option>
+                    <option value="cafe">Cafe</option>
+                    <option value="bar">Bar</option>
+                    <option value="retail">Retail</option>
+                    <option value="takeaway">Takeaway</option>
+                    <option value="delivery">Delivery</option>
                 </select>
             </div>
 
@@ -127,8 +129,7 @@
                 <p class="help-text">Defines the primary order flow for this department in the POS app.</p>
                 @error('order_type_slug')<span style="color:red;font-size:12px;">{{ $message }}</span>@enderror
             </div>
-            {{-- Empty div for layout consistency --}}
-            <div></div> 
+            <div></div>
         </div>
 
         <div class="form-row">
@@ -162,4 +163,3 @@ document.getElementById('color').addEventListener('input', function() {
 });
 </script>
 @endsection
-

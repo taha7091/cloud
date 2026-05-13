@@ -30,6 +30,7 @@ class Sale extends Model
         'payment_method',
         'is_credit_sale',
         'sale_date',
+        'business_date',
         'notes'
     ];
 
@@ -39,6 +40,7 @@ class Sale extends Model
         'discount_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'sale_date' => 'datetime',
+        'business_date' => 'date',
         'is_credit_sale' => 'boolean',
         'price_mode' => 'integer',
         'pos_receipt_number' => 'string',

@@ -13,10 +13,20 @@ use App\Models\User;
 use Carbon\Carbon;
 use App\Models\CloudSale;
 use App\Models\Branch;
+use App\Models\EndOfDayReport;
 use App\Models\PosDevice;
 
 class EndOfDayController extends Controller
 {
+    private function applyBusinessDateFilter($query, string $date)
+    {
+        if (Schema::hasColumn('sales', 'business_date')) {
+            return $query->whereDate(DB::raw('COALESCE(business_date, sale_date)'), $date);
+        }
+
+        return $query->whereDate('sale_date', $date);
+    }
+
     /**
      * Get today's sales summary for end of day
      */
@@ -25,8 +35,9 @@ class EndOfDayController extends Controller
         $date = $request->get('date', now()->toDateString());
         $user = Auth::user();
 
-        $query = Sale::whereDate('sale_date', $date)
+        $query = Sale::query()
                     ->with(['saleItems.product', 'payments', 'user']);
+        $this->applyBusinessDateFilter($query, $date);
 
         // Apply role-based filtering
         if ($user->role === 'cashier') {
@@ -105,8 +116,9 @@ class EndOfDayController extends Controller
         try {
             // 1. Verify all sales are properly recorded
         // Get sales for today - flexible branch filtering for POS
-        $salesQuery = Sale::whereDate('sale_date', $date)
+        $salesQuery = Sale::query()
                          ->with(['saleItems', 'payments', 'branch', 'posDevice']);
+        $this->applyBusinessDateFilter($salesQuery, $date);
         
         // If user has branch_id, prioritize their branch but also include POS device branches
         if ($user->branch_id) {
@@ -135,7 +147,7 @@ class EndOfDayController extends Controller
                 }
             }
 
-            // 3. Generate end-of-day summary
+            // 3. Generate and store end-of-day summary
             $summary = [
                 'branch_id' => $user->branch_id,
                 'date' => $date,
@@ -145,6 +157,51 @@ class EndOfDayController extends Controller
                 'sync_timestamp' => now(),
                 'sales_data' => $sales->toArray()
             ];
+
+            $salesSummary = [
+                'total_sales' => $sales->count(),
+                'total_amount' => (float) $sales->sum('total_amount'),
+                'total_items_sold' => (int) $sales->sum(function($sale) {
+                    return $sale->saleItems->sum('quantity');
+                }),
+                'average_sale' => $sales->count() > 0 ? (float) $sales->avg('total_amount') : 0,
+                'payment_methods' => $sales->flatMap->payments->groupBy('method')->map->sum('amount')->toArray(),
+                'hourly_breakdown' => $this->getHourlyBreakdown($sales)->toArray(),
+                'top_products' => $this->getTopProducts($sales)->values()->toArray(),
+                'cashier_performance' => $this->getCashierPerformance($sales, $user),
+            ];
+
+            EndOfDayReport::updateOrCreate(
+                [
+                    'branch_id' => $user->branch_id,
+                    'report_date' => $date,
+                ],
+                [
+                    'user_id' => $user->id,
+                    'total_sales' => $salesSummary['total_sales'],
+                    'total_amount' => $salesSummary['total_amount'],
+                    'total_items_sold' => $salesSummary['total_items_sold'],
+                    'average_sale' => $salesSummary['average_sale'],
+                    'payment_methods' => $salesSummary['payment_methods'],
+                    'hourly_breakdown' => $salesSummary['hourly_breakdown'],
+                    'top_products' => $salesSummary['top_products'],
+                    'cashier_performance' => $salesSummary['cashier_performance'],
+                    'sales_snapshot' => $sales->map(function ($sale) {
+                        return [
+                            'id' => $sale->id,
+                            'sale_number' => $sale->sale_number,
+                            'pos_receipt_number' => $sale->pos_receipt_number,
+                            'sale_date' => optional($sale->sale_date)->toISOString(),
+                            'business_date' => $sale->business_date,
+                            'total_amount' => (float) $sale->total_amount,
+                            'payment_method' => $sale->payment_method,
+                            'payment_status' => $sale->payment_status,
+                        ];
+                    })->values()->toArray(),
+                    'generated_at' => now(),
+                    'generated_by' => $user->name,
+                ]
+            );
 
             // 4. Log the sync activity
             \Log::info('End of day sync completed', $summary);
@@ -174,6 +231,7 @@ class EndOfDayController extends Controller
                         'is_credit_sale' => $sale->is_credit_sale,
                         'payment_status' => $sale->payment_status,
                         'sale_date' => $sale->sale_date,
+                        'business_date' => $sale->business_date,
                         'notes' => $sale->notes,
                         'brand_id' => $brandId
                     ]
@@ -209,6 +267,7 @@ class EndOfDayController extends Controller
                     'cloud_sales_synced' => $cloudSalesSynced,
                     'total_amount' => $sales->sum('total_amount'),
                     'sync_time' => now()->toISOString(),
+                    'report_date' => $date,
                     'should_restart_pos' => true
                 ]
             ]);
@@ -229,14 +288,66 @@ class EndOfDayController extends Controller
     public function getHistoricalSales(Request $request)
     {
         $user = $request->user();
+
+        if (Schema::hasTable('end_of_day_reports')) {
+            $reportsQuery = EndOfDayReport::query()->orderByDesc('report_date');
+
+            if ($user->company_id) {
+                $reportsQuery->whereHas('branch', function ($q) use ($user) {
+                    $q->where('company_id', $user->company_id);
+                });
+            }
+
+            if ($user->branch_id) {
+                $reportsQuery->where('branch_id', $user->branch_id);
+            }
+
+            if ($request->filled('start_date') && $request->filled('end_date')) {
+                $reportsQuery->whereBetween('report_date', [$request->start_date, $request->end_date]);
+            } elseif ($request->has('days')) {
+                $reportsQuery->whereDate('report_date', '>=', now()->subDays((int) $request->days)->toDateString());
+            }
+
+            $reports = $reportsQuery->with('branch:id,name')->get();
+
+            return response()->json([
+                'success' => true,
+                'data' => $reports->map(function (EndOfDayReport $report) {
+                    return [
+                        'id' => $report->id,
+                        'date' => optional($report->report_date)->toDateString(),
+                        'report_date' => optional($report->report_date)->toDateString(),
+                        'total_sales' => (int) $report->total_sales,
+                        'total_amount' => (float) $report->total_amount,
+                        'total_items_sold' => (int) $report->total_items_sold,
+                        'average_sale' => (float) $report->average_sale,
+                        'payment_methods' => $report->payment_methods ?? [],
+                        'generated_at' => optional($report->generated_at)->toISOString(),
+                        'generated_by' => $report->generated_by,
+                        'branch_id' => $report->branch_id,
+                        'branch_name' => $report->branch?->name,
+                        'sales' => $report->sales_snapshot ?? [],
+                    ];
+                })->values(),
+            ]);
+        }
+
         $query = $this->buildHistoricalSalesQuery($user);
 
         // Apply date filters
-        if ($request->has('start_date') && $request->has('end_date')) {
-            $query->whereBetween('sale_date', [$request->start_date, $request->end_date]);
+        if ($request->filled('start_date') && $request->filled('end_date')) {
+            if (Schema::hasColumn('sales', 'business_date')) {
+                $query->whereBetween(DB::raw('COALESCE(business_date, DATE(sale_date))'), [$request->start_date, $request->end_date]);
+            } else {
+                $query->whereBetween('sale_date', [$request->start_date, $request->end_date]);
+            }
         } elseif ($request->has('days')) {
             $days = (int) $request->days;
-            $query->where('sale_date', '>=', now()->subDays($days));
+            if (Schema::hasColumn('sales', 'business_date')) {
+                $query->whereDate(DB::raw('COALESCE(business_date, sale_date)'), '>=', now()->subDays($days)->toDateString());
+            } else {
+                $query->where('sale_date', '>=', now()->subDays($days));
+            }
         }
 
         $sales = $query->get();
@@ -264,9 +375,17 @@ class EndOfDayController extends Controller
 
         // Apply date filters
         if ($startDate && $endDate) {
-            $query->whereBetween('sale_date', [$startDate, $endDate]);
+            if (Schema::hasColumn('sales', 'business_date')) {
+                $query->whereBetween(DB::raw('COALESCE(business_date, DATE(sale_date))'), [$startDate, $endDate]);
+            } else {
+                $query->whereBetween('sale_date', [$startDate, $endDate]);
+            }
         } elseif ($days && $days !== 'all') {
-            $query->where('sale_date', '>=', now()->subDays((int) $days));
+            if (Schema::hasColumn('sales', 'business_date')) {
+                $query->whereDate(DB::raw('COALESCE(business_date, sale_date)'), '>=', now()->subDays((int) $days)->toDateString());
+            } else {
+                $query->where('sale_date', '>=', now()->subDays((int) $days));
+            }
         }
 
         $sales = $query->get();
@@ -279,7 +398,7 @@ class EndOfDayController extends Controller
     {
         $query = Sale::query()
             ->with(['saleItems:id,sale_id,quantity'])
-            ->orderBy('sale_date', 'desc');
+            ->orderByDesc(DB::raw(Schema::hasColumn('sales', 'business_date') ? 'COALESCE(business_date, sale_date)' : 'sale_date'));
 
         if ($user->company_id) {
             $query->whereHas('branch', function ($q) use ($user) {
@@ -298,6 +417,9 @@ class EndOfDayController extends Controller
     {
         return $sales
             ->groupBy(function ($sale) {
+                if (Schema::hasColumn('sales', 'business_date') && !empty($sale->business_date)) {
+                    return Carbon::parse($sale->business_date)->toDateString();
+                }
                 return Carbon::parse($sale->sale_date)->toDateString();
             })
             ->map(function ($daySales, $date) use ($includeSales) {

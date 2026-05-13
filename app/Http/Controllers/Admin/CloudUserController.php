@@ -24,9 +24,7 @@ class CloudUserController extends Controller
         // Role-based filtering
         if ($currentUser->isMasterAdmin()) {
             // Master admin can see all cloud users
-            if ($request->has('company_id')) {
-                $query->where('company_id', $request->company_id);
-            }
+            $query->when($request->filled('company_id'), fn ($userQuery) => $userQuery->where('company_id', $request->input('company_id')));
         } elseif ($currentUser->isAdmin()) {
             // Company admin can see all cloud users in their company
             $query->where('company_id', $currentUser->company_id);
@@ -35,9 +33,16 @@ class CloudUserController extends Controller
             abort(403, 'Unauthorized access to cloud user management.');
         }
 
-        if ($request->has('role')) {
-            $query->where('role', $request->role);
-        }
+        $query->when($request->filled('role'), fn ($userQuery) => $userQuery->where('role', $request->input('role')))
+            ->when($request->filled('search'), function ($userQuery) use ($request) {
+                $search = trim((string) $request->input('search'));
+
+                $userQuery->where(function ($searchQuery) use ($search) {
+                    $searchQuery->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+            })
+            ->latest();
 
         $users = $query->paginate(15);
         $companies = $currentUser->isMasterAdmin() ? Company::all() : collect([$currentUser->company]);

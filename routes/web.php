@@ -56,6 +56,13 @@ Route::middleware(['custom.auth'])->group(function () {
         return view('dashboard');
     })->name('layouts.admin');
 
+    Route::prefix('admin')->name('admin.')->group(function () {
+        Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
+        Route::post('notifications/mark-all-read', [NotificationController::class, 'markAllAsRead'])->name('notifications.mark-all-read');
+        Route::post('notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
+    });
+
 
     // Master Admin Only Routes
 Route::middleware(['master.admin'])->group(function () {
@@ -144,7 +151,7 @@ Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, '
             ->name('settings.index');
 
         // Profile Settings Route
-        Route::prefix('profile-settings')->name('admin.profile-settings.')->group(function () {
+        Route::prefix('profile-settings')->name('profile-settings.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\ProfileController::class, 'index'])->name('index');
             Route::post('/', [\App\Http\Controllers\Admin\ProfileController::class, 'update'])->name('update');
         });
@@ -152,6 +159,8 @@ Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, '
             ->name('settings.update-theme');
         Route::post('settings/preferences', [\App\Http\Controllers\Admin\SettingsController::class, 'updatePreferences'])
             ->name('settings.update-preferences');
+        Route::post('settings/display', [App\Http\Controllers\SettingsController::class, 'updateDisplay'])
+            ->name('settings.display');
 
         // AJAX routes for POS layout
         Route::post('pos-layouts/{layout}/update-positions', [\App\Http\Controllers\Admin\PosLayoutController::class, 'updatePositions'])
@@ -186,8 +195,6 @@ Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, '
     Route::apiResource('pos-limits', POSLimitController::class);
     Route::apiResource('purchase-orders', PurchaseOrderController::class);
     Route::apiResource('payments', PaymentController::class);
-    Route::apiResource('notifications', NotificationController::class);
-
     // Admin Web Routes (Admin and Master Admin)
     Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
         // Screen Setup Management
@@ -364,6 +371,22 @@ Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, '
             return response()->json($brands);
         })->name('company.brands');
 
+        Route::get('companies/{company}/branches', function($companyId) {
+            $user = Auth::user();
+
+            if (!$user->isMasterAdmin() && $user->company_id != $companyId) {
+                abort(403, 'Unauthorized');
+            }
+
+            $branches = \App\Models\Branch::with('brand:id,name')
+                ->where('company_id', $companyId)
+                ->select('id', 'name', 'brand_id', 'company_id')
+                ->orderBy('name')
+                ->get();
+
+            return response()->json($branches);
+        })->name('company.branches.json');
+
 
 
         // POS Devices Management
@@ -399,7 +422,6 @@ Route::get('settings', [\App\Http\Controllers\Admin\SettingsController::class, '
             Route::get('/', [App\Http\Controllers\SettingsController::class, 'index'])->name('index');
             Route::post('/theme', [App\Http\Controllers\SettingsController::class, 'updateTheme'])->name('theme');
             Route::post('/notifications', [App\Http\Controllers\SettingsController::class, 'updateNotifications'])->name('notifications');
-            Route::post('/display', [App\Http\Controllers\SettingsController::class, 'updateDisplay'])->name('display');
             Route::post('/sidebar', [App\Http\Controllers\SettingsController::class, 'updateSidebar'])->name('sidebar');
             Route::post('/profile', [App\Http\Controllers\SettingsController::class, 'updateProfile'])->name('profile');
             Route::get('/system-info', [App\Http\Controllers\SettingsController::class, 'getSystemInfo'])->name('system-info');
@@ -470,10 +492,12 @@ Route::middleware(['custom.auth'])->prefix('admin')->name('admin.')->group(funct
     Route::get('reports/cloud', [\App\Http\Controllers\Admin\ReportsController::class, 'cloudReports'])->name('reports.cloud');
     Route::get('reports/sales-by-item', [\App\Http\Controllers\Admin\ReportsController::class, 'salesByItem'])->name('reports.sales-by-item');
     Route::get('reports/sales-by-department', [\App\Http\Controllers\Admin\ReportsController::class, 'salesByDepartment'])->name('reports.sales-by-department');
-    Route::get('reports/inventory-status', [\App\Http\Controllers\Admin\ReportsController::class, 'inventoryStatus'])->name('reports.inventory-status');
+Route::get('reports/inventory-status', [\App\Http\Controllers\Admin\ReportsController::class, 'inventoryStatus'])->name('reports.inventory-status');
+    Route::get('reports/customer-list', [\App\Http\Controllers\Admin\ReportsController::class, 'customerList'])->name('reports.customer-list');
 
     // End of Day Reports
     Route::get('reports/end-of-day', [EndOfDayController::class, 'historicalSales'])->name('reports.end-of-day');
+    Route::get('reports/end-of-day-report', [EndOfDayController::class, 'getTodaysSales'])->name('reports.end-of-day-report');
 
     // Export routes for reports
     Route::get('reports/inventory-status/export-excel', [App\Http\Controllers\Admin\ReportsController::class, 'exportInventoryExcel'])

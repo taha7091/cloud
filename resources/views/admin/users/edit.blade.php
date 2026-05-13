@@ -167,9 +167,7 @@
                     <select name="company_id" id="company_id" onchange="updateBranches()">
                         <option value="">No Company</option>
                         @foreach($companies as $company)
-                            <option value="{{ $company->id }}" 
-                                    data-branches="{{ json_encode($company->branches->pluck('name', 'id')) }}"
-                                    {{ old('company_id', $user->company_id) == $company->id ? 'selected' : '' }}>
+                            <option value="{{ $company->id }}" {{ old('company_id', $user->company_id) == $company->id ? 'selected' : '' }}>
                                 {{ $company->name }}
                                 @if($company->license_expiry < now())
                                     (License Expired)
@@ -227,20 +225,34 @@
             // Clear existing options
             branchSelect.innerHTML = '<option value="">No specific branch</option>';
             
-            if (companySelect.value) {
-                const option = companySelect.options[companySelect.selectedIndex];
-                const branches = JSON.parse(option.getAttribute('data-branches') || '{}');
-                
-                for (const [id, name] of Object.entries(branches)) {
-                    const branchOption = document.createElement('option');
-                    branchOption.value = id;
-                    branchOption.textContent = name;
-                    if (id == currentBranchId) {
-                        branchOption.selected = true;
-                    }
-                    branchSelect.appendChild(branchOption);
-                }
+            if (!companySelect.value) {
+                return;
             }
+
+            fetch(`/admin/companies/${companySelect.value}/branches`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Failed to load branches: ${response.status}`);
+                    }
+                    return response.json();
+                })
+                .then(branches => {
+                    branches.forEach(branch => {
+                        const branchOption = document.createElement('option');
+                        branchOption.value = branch.id;
+                        branchOption.textContent = branch.brand?.name
+                            ? `${branch.name} (${branch.brand.name})`
+                            : branch.name;
+                        if (String(branch.id) === String(currentBranchId)) {
+                            branchOption.selected = true;
+                        }
+                        branchSelect.appendChild(branchOption);
+                    });
+                })
+                .catch(error => {
+                    console.error('Error loading branches:', error);
+                    branchSelect.innerHTML = '<option value="">Error loading branches</option>';
+                });
         }
 
         function toggleCompanyFieldsByRole() {

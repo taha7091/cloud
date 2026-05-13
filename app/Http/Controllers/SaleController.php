@@ -486,6 +486,8 @@ class SaleController extends Controller
             'cashier_id' => 'nullable|exists:users,id',
             'pos_receipt_number' => 'nullable|string|max:50',
             'notes' => 'nullable|string',
+            'sale_date' => 'nullable|date',
+            'business_date' => 'nullable|date',
             // Optional fields
             'subtotal' => 'nullable|numeric|min:0',
             'tax_amount' => 'nullable|numeric|min:0',
@@ -641,6 +643,11 @@ class SaleController extends Controller
             $discountAmount = isset($validated['discount_amount']) ? (float) $validated['discount_amount'] : 0;
             $taxAmount = isset($validated['tax_amount']) ? (float) $validated['tax_amount'] : 0;
 
+            $saleDate = !empty($validated['sale_date']) ? \Carbon\Carbon::parse($validated['sale_date']) : now();
+            $businessDate = !empty($validated['business_date'])
+                ? \Carbon\Carbon::parse($validated['business_date'])->toDateString()
+                : $saleDate->toDateString();
+
             // Create sale with department and order type fields
             $sale = Sale::create([
                 'sale_number' => $saleNumber,
@@ -659,7 +666,8 @@ class SaleController extends Controller
                 'total_amount' => $validated['total_amount'],
                 'tax_amount' => $taxAmount,
                 'discount_amount' => $discountAmount,
-                'sale_date' => now(),
+                'sale_date' => $saleDate,
+                'business_date' => $businessDate,
                 'notes' => $validated['notes'] ?? null,
                 'payment_status' => $requestedPaymentStatus
             ]);

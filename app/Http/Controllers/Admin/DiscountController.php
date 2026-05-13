@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Discount;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class DiscountController extends Controller
 {
@@ -13,7 +14,10 @@ class DiscountController extends Controller
      */
     public function index()
     {
-        $discounts = Discount::all();
+        $discounts = $this->discountQuery(request()->user())
+            ->orderBy('name')
+            ->get();
+
         return view('admin.discounts.index', compact('discounts'));
     }
 
@@ -37,6 +41,10 @@ class DiscountController extends Controller
             'value' => 'nullable|numeric|min:0',
         ]);
 
+        if (Schema::hasColumn('discounts', 'brand_id')) {
+            $validated['brand_id'] = $request->user()->selected_brand_id ?: session('selected_brand_id');
+        }
+
         Discount::create($validated);
 
         return redirect()->route('admin.discounts.index')
@@ -48,7 +56,8 @@ class DiscountController extends Controller
      */
     public function edit($id)
     {
-        $discount = Discount::findOrFail($id);
+        $discount = $this->discountQuery(request()->user())->findOrFail($id);
+
         return view('admin.discounts.edit', compact('discount'));
     }
 
@@ -57,7 +66,7 @@ class DiscountController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $discount = Discount::findOrFail($id);
+        $discount = $this->discountQuery($request->user())->findOrFail($id);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -65,6 +74,10 @@ class DiscountController extends Controller
             'is_fixed' => 'required|boolean',
             'value' => 'nullable|numeric|min:0',
         ]);
+
+        if (Schema::hasColumn('discounts', 'brand_id')) {
+            $validated['brand_id'] = $request->user()->selected_brand_id ?: session('selected_brand_id');
+        }
 
         $discount->update($validated);
 
@@ -77,10 +90,30 @@ class DiscountController extends Controller
      */
     public function destroy($id)
     {
-        $discount = Discount::findOrFail($id);
+        $discount = $this->discountQuery(request()->user())->findOrFail($id);
         $discount->delete();
 
         return redirect()->route('admin.discounts.index')
             ->with('success', 'Discount deleted successfully.');
+    }
+
+    private function discountQuery($user)
+    {
+        $query = Discount::query();
+
+        if (!$user?->isMasterAdmin() && Schema::hasColumn('discounts', 'brand_id')) {
+            $selectedBrandId = $user->selected_brand_id ?: session('selected_brand_id');
+
+            if ($selectedBrandId) {
+                $query->where(function ($q) use ($selectedBrandId) {
+                    $q->where('brand_id', $selectedBrandId)
+                        ->orWhereNull('brand_id');
+                });
+            } else {
+                $query->whereNull('brand_id');
+            }
+        }
+
+        return $query;
     }
 }

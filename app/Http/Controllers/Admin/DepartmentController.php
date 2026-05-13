@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Department;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -38,19 +39,29 @@ class DepartmentController extends Controller
         $user = Auth::user();
 
         if ($user->isMasterAdmin()) {
-            $brands = \App\Models\Brand::all();
+            $branches = Branch::with(['brand', 'company'])
+                ->orderBy('name')
+                ->get();
         } else {
-            $selectedBrandId = $user->selected_brand_id;
-            if ($selectedBrandId) {
-                $brands = \App\Models\Brand::where('id', $selectedBrandId)->get();
-            } else {
-                $brands = \App\Models\Brand::where('company_id', $user->company_id)->get();
+            $branchesQuery = Branch::with(['brand', 'company'])
+                ->where('company_id', $user->company_id);
+
+            if ($user->branch_id) {
+                $branchesQuery->where('id', $user->branch_id);
+            } elseif ($user->selected_brand_id) {
+                $branchesQuery->where('brand_id', $user->selected_brand_id);
             }
+
+            $branches = $branchesQuery
+                ->orderBy('name')
+                ->get();
         }
 
-        $selectedBrand = $user->selectedBrand;
+        $selectedBranch = $user->branch_id
+            ? $branches->firstWhere('id', $user->branch_id)
+            : null;
 
-        return view('admin.departments.create', compact('brands', 'selectedBrand'));
+        return view('admin.departments.create', compact('branches', 'selectedBranch'));
     }
 
     public function store(Request $request)
@@ -58,7 +69,7 @@ class DepartmentController extends Controller
         $user = Auth::user();
 
         $validated = $request->validate([
-            'brand_id' => 'required|exists:brands,id',
+            'branch_id' => 'required|exists:branches,id',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'price_mode' => 'required|integer|min:1|max:4',
@@ -70,24 +81,31 @@ class DepartmentController extends Controller
             'sort_order' => 'nullable|integer',
         ]);
 
-        // Check if user has access to this brand
+        $branch = Branch::with('brand')->findOrFail($validated['branch_id']);
+
+        // Check if user has access to this branch
         if (!$user->isMasterAdmin()) {
-            $selectedBrandId = $user->selected_brand_id;
-            if ($selectedBrandId && $validated['brand_id'] != $selectedBrandId) {
-                return redirect()->back()->with('error', 'You can only create departments for your selected brand.');
+            if ((int) $branch->company_id !== (int) $user->company_id) {
+                return redirect()->back()->with('error', 'You do not have access to this branch.');
             }
-            $brand = \App\Models\Brand::find($validated['brand_id']);
-            if (!$brand || $brand->company_id !== $user->company_id) {
-                return redirect()->back()->with('error', 'You do not have access to this brand.');
+
+            if ($user->branch_id && (int) $validated['branch_id'] !== (int) $user->branch_id) {
+                return redirect()->back()->with('error', 'You can only create departments for your assigned branch.');
+            }
+
+            if ($user->selected_brand_id && (int) $branch->brand_id !== (int) $user->selected_brand_id) {
+                return redirect()->back()->with('error', 'You can only create departments for branches in your selected brand.');
             }
         }
 
-        $validated['company_id'] = $user->company_id;
+        $validated['company_id'] = $branch->company_id;
+        $validated['brand_id'] = $branch->brand_id;
         $validated['is_active'] = $validated['is_active'] ?? true;
         $validated['pos_order_type_enabled'] = $validated['pos_order_type_enabled'] ?? true;
         $validated['color'] = $validated['color'] ?? '#3b82f6';
         $validated['sort_order'] = $validated['sort_order'] ?? 0;
         $validated['order_type_slug'] = $validated['order_type_slug'] ?? 'quick-service';
+        unset($validated['branch_id']);
 
         Department::create($validated);
 
@@ -167,4 +185,3 @@ class DepartmentController extends Controller
             ->with('success', 'Department deleted successfully.');
     }
 }
-

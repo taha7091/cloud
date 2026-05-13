@@ -157,14 +157,33 @@ class AdminController extends Controller
     }
 
     // Branch Management
-    public function branchesIndex()
+    public function branchesIndex(Request $request)
     {
         $branches = Branch::with(['company', 'brand', 'posDevices', 'users'])
+                         ->when($request->filled('search'), function ($query) use ($request) {
+                             $search = trim((string) $request->input('search'));
+
+                             $query->where(function ($branchQuery) use ($search) {
+                                 $branchQuery->where('name', 'like', "%{$search}%")
+                                     ->orWhere('manager_name', 'like', "%{$search}%")
+                                     ->orWhere('address', 'like', "%{$search}%")
+                                     ->orWhere('phone', 'like', "%{$search}%")
+                                     ->orWhere('email', 'like', "%{$search}%");
+                             });
+                         })
+                         ->when($request->filled('company_id'), fn ($query) => $query->where('company_id', $request->input('company_id')))
+                         ->when($request->filled('brand_id'), fn ($query) => $query->where('brand_id', $request->input('brand_id')))
+                         ->when($request->filled('status'), fn ($query) => $query->where('status', $request->input('status')))
+                         ->orderBy('name')
                          ->paginate(15);
 
         $companies = Company::all();
 
-        return view('admin.branches.index', compact('branches', 'companies'));
+        $brands = $request->filled('company_id')
+            ? Brand::where('company_id', $request->input('company_id'))->orderBy('name')->get()
+            : collect();
+
+        return view('admin.branches.index', compact('branches', 'companies', 'brands'));
     }
 
     public function branchesCreate()
@@ -198,8 +217,16 @@ class AdminController extends Controller
 
     public function branchesShow(Branch $branch)
     {
-        $branch->load(['company', 'brand', 'posDevices', 'users']);
-        return view('admin.branches.show', compact('branch'));
+        $branch->load(['company', 'brand', 'posDevices', 'users', 'sales']);
+
+        $stats = [
+            'total_users' => $branch->users->count(),
+            'total_pos_devices' => $branch->posDevices->count(),
+            'active_pos_devices' => $branch->posDevices->where('is_active', true)->count(),
+            'total_sales' => $branch->sales->count(),
+        ];
+
+        return view('admin.branches.show', compact('branch', 'stats'));
     }
 
     public function branchesEdit(Branch $branch)
@@ -472,7 +499,7 @@ class AdminController extends Controller
     }
 
     // User Management
-    public function usersIndex()
+    public function usersIndex(Request $request)
     {
         $authUser = Auth::user();
         $this->authorizeUserManagementAccess($authUser);
@@ -489,6 +516,20 @@ class AdminController extends Controller
         if ($authUser->isManager()) {
             $usersQuery->whereNotIn('role', ['admin', 'master_admin', 'customer_support']);
         }
+
+        $usersQuery
+            ->when($request->filled('company_id'), fn ($query) => $query->where('company_id', $request->input('company_id')))
+            ->when($request->filled('role'), fn ($query) => $query->where('role', $request->input('role')))
+            ->when($request->filled('search'), function ($query) use ($request) {
+                $search = trim((string) $request->input('search'));
+
+                $query->where(function ($userQuery) use ($search) {
+                    $userQuery->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('pin', 'like', "%{$search}%");
+                });
+            })
+            ->latest();
 
         $users = $usersQuery->paginate(15);
         $companies = $companiesQuery->get();
